@@ -63,15 +63,19 @@ export type Thing = {
 export type ThingRef = { plugin: string; thing: string };
 
 /** The portal keeps `config` without reading it. Its shape follows from `kind`. */
+/** Where a person put a widget, in half cells from the left and from the top of its group. */
+export type Spot = { x: number; y: number };
+
 export type Widget = {
   id: string;
   kind: string;
   size: WidgetSize;
   thing?: ThingRef;
+  at?: Spot;
   config: Record<string, unknown>;
 };
 
-export type Board = { id: string; name: string; widgets: Widget[] };
+export type Board = { id: string; name: string; columns?: number; widgets: Widget[] };
 
 export type Shown = { plugin: string; level: Level; thing: Thing };
 

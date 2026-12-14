@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Widget, WidgetSize } from "../types";
-import { addTo, aim, groupsOf, sizeAfter, sizeNear } from "./arrange";
+import { addTo, aim, aimFree, groupsOf, nudge, pinAll, resizeFree, sizeAfter, sizeNear } from "./arrange";
 
 const widget = (id: string, size: WidgetSize = "small", kind = "card"): Widget => ({ id, kind, size, config: {} });
 const group = (id: string) => widget(id, "wide", "heading");
@@ -86,5 +86,57 @@ describe("the size", () => {
   it("goes round", () => {
     expect(sizeAfter(sizes, "mini")).toBe("small");
     expect(sizeAfter(sizes, "large")).toBe("mini");
+  });
+});
+
+describe("a board arranged by hand", () => {
+  const put = (id: string, x: number, y: number, size: WidgetSize = "small"): Widget => ({ ...widget(id, size), at: { x, y } });
+  const spots = (widgets: Widget[]) => Object.fromEntries(widgets.map(({ id, at }) => [id, at && [at.x, at.y]]));
+  const drop = (widgets: Widget[], id: string, x: number, y: number) => aimFree(widgets, id, { x, y }, { x, y }, 12).widgets;
+
+  it("begins with the places the widgets have", () => {
+    expect(spots(pinAll([widget("a"), widget("b"), group("G"), widget("c")], 12, false))).toEqual({
+      a: [8, 0],
+      b: [12, 0],
+      G: undefined,
+      c: [10, 0],
+    });
+  });
+
+  it("keeps a widget where it is dropped, to half a cell", () => {
+    expect(spots(drop([put("a", 8, 0), put("b", 12, 0)], "a", 1.6, 3.4))).toEqual({ a: [3, 7], b: [12, 0] });
+  });
+
+  it("keeps it inside the board", () => {
+    expect(spots(drop([put("a", 8, 0)], "a", 30, -4))).toEqual({ a: [20, 0] });
+  });
+
+  it("moves what lies under it down, and nothing else", () => {
+    const widgets = [put("a", 0, 0), put("b", 8, 0), put("c", 8, 4), put("d", 16, 0)];
+    expect(spots(drop(widgets, "a", 4, 0))).toEqual({ a: [8, 0], b: [8, 4], c: [8, 8], d: [16, 0] });
+  });
+
+  it("moves a widget to the group it is dropped on", () => {
+    const next = drop([put("a", 0, 0), put("b", 8, 0), group("G"), put("c", 0, 0)], "a", 6, 2.5);
+    expect(order(next)).toBe("bGca");
+    expect(spots(next).a).toEqual([12, 0]);
+  });
+
+  it("is read from the top and the left on a phone", () => {
+    expect(order(drop([put("a", 0, 0), put("b", 8, 0)], "a", 8, 4))).toBe("ba");
+  });
+
+  it("moves by half a cell with the keys, and stops at the edge", () => {
+    const widgets = [put("a", 0, 0)];
+    expect(spots(nudge(widgets, "a", 1, 1, 12))).toEqual({ a: [1, 1] });
+    expect(spots(nudge(widgets, "a", -1, -1, 12))).toEqual({ a: [0, 0] });
+  });
+
+  it("makes room for one that grows", () => {
+    expect(spots(resizeFree([put("a", 0, 0), put("b", 4, 0)], "a", "wide", 12))).toEqual({ a: [0, 0], b: [4, 4] });
+  });
+
+  it("fits a grid with fewer columns", () => {
+    expect(spots(pinAll([put("a", 0, 0), put("b", 20, 0)], 6, true))).toEqual({ a: [0, 0], b: [8, 0] });
   });
 });

@@ -40,6 +40,11 @@ The server is Rust and the interface is React. [ARCHITECTURE.md](ARCHITECTURE.md
 
 ### Put your home on a dashboard
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.jpg">
+  <img src="docs/images/board-light.jpg" alt="A dashboard: the map of a robot, the robot with its controls, its battery, and two buttons, under the heading Living room">
+</picture>
+
 Every person has dashboards of their own. The first one shows everything until you change it. Choose the pencil to edit it, or the plus beside **Dashboards** for another.
 
 | Widget | What it does |
@@ -50,7 +55,21 @@ Every person has dashboards of their own. The first one shows everything until y
 | From a plugin | A small page of its own, such as the map of a robot |
 | Group | A name for the widgets under it. It takes them along when you move it |
 
-While you edit, drag a widget to move it, on a phone after a short press. Its lower corner changes the size, and a tap opens the settings with a preview.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/edit-dark.jpg">
+  <img src="docs/images/edit-light.jpg" alt="The same dashboard while it is edited: widgets lie on a grid of dots, each with a button to remove it and one to resize it, and a bar below sets the number of columns">
+</picture>
+
+While you edit, drag a widget to where you want it, on a phone after a short press. It stays there, on a grid that shows while you edit. With the bar below you choose how many columns the grid has: fewer make larger widgets, and the middle of the bar arranges them for you again. Its lower corner changes the size of a widget, and a tap opens its settings with a preview. A phone shows the same widgets one after the other.
+
+### Open the whole thing
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/plugin-dark.jpg">
+  <img src="docs/images/plugin-light.jpg" alt="Open Robot inside Open Home, with the map of a home and the controls of the robot">
+</picture>
+
+A plugin can bring a page of its own. It opens from the sidebar, in your theme and your language.
 
 ### Decide who may use what
 

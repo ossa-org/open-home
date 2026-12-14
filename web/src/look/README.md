@@ -11,7 +11,7 @@ Every JSON file in `themes` is a theme, and shows up in the settings by itself. 
 | `ink` | Text and icons. Lines and softer text are mixed from it |
 | `paper` | The page, and text on `accent` |
 | `tile` | Cards and widgets |
-| `side` | The sidebar |
+| `side` | The sidebar and the bar at the top |
 | `menu` | What lies above the page |
 | `accent` | Main buttons, switches and sliders |
 | `signal` | A problem |

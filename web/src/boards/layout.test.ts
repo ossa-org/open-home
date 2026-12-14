@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Widget, WidgetSize } from "../types";
-import { gridOf, placesOf } from "./layout";
+import { freeGridOf, gridOf, mostColumns, placesOf } from "./layout";
 
 const widget = (id: string, size: WidgetSize, kind = "card"): Widget => ({ id, kind, size, config: {} });
 const at = (widgets: Widget[], columns: number) =>
@@ -62,5 +62,24 @@ describe("the places on a board", () => {
     expect(gridOf(358)).toEqual({ columns: 4, cell: 80 });
     expect(gridOf(288)).toEqual({ columns: 4, cell: 63 });
     expect(gridOf(2000)).toEqual({ columns: 12, cell: 80 });
+  });
+});
+
+describe("a grid to put widgets on", () => {
+  it("grows its cells to fill the board, and gives way where they would be too small", () => {
+    expect(freeGridOf(1092, 12)).toEqual({ columns: 12, cell: 80 });
+    expect(freeGridOf(1092, 6)?.cell).toBe(120);
+    expect(freeGridOf(358, 12)).toBeUndefined();
+  });
+
+  it("is not there on a phone", () => {
+    expect(mostColumns(358)).toBe(0);
+    expect(mostColumns(812)).toBe(10);
+    expect(mostColumns(2000)).toBe(12);
+  });
+
+  it("finds a gap for a widget that was never put anywhere", () => {
+    const widgets = [{ ...widget("a", "small"), at: { x: 0, y: 0 } }, widget("n", "small")];
+    expect(placesOf(widgets, 12, false, true).places.get("n")).toMatchObject({ x: 2, y: 0 });
   });
 });

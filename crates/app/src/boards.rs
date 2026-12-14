@@ -16,6 +16,15 @@ const WIDGETS: usize = 100;
 const NAME_CHARS: usize = 40;
 const WORD_CHARS: usize = 64;
 const CONFIG_BYTES: usize = 8 * 1024;
+const COLUMNS: std::ops::RangeInclusive<u8> = 4..=24;
+const LOWEST: u16 = 2_000;
+
+/// Where a person put a widget, in half cells from the left and from the top of its group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Spot {
+    pub x: u16,
+    pub y: u16,
+}
 
 /// One widget on a dashboard. `kind` says how the interface draws it and `config` what a person
 /// chose for it. The portal keeps both without reading them, because an action goes over the bus
@@ -27,15 +36,20 @@ pub struct Widget {
     pub size: WidgetSize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thing: Option<ThingRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<Spot>,
     #[serde(default)]
     pub config: Map<String, Value>,
 }
 
-/// A dashboard with its widgets in their order.
+/// A dashboard with its widgets in their order. With `columns` they lie where a person put them on
+/// a grid that wide, and without it the interface finds their places.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Board {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u8>,
     pub widgets: Vec<Widget>,
 }
 
@@ -57,10 +71,22 @@ impl Board {
         if self.widgets.len() > WIDGETS {
             return Err(invalid("a dashboard can have up to 100 widgets"));
         }
+        if self
+            .columns
+            .is_some_and(|columns| !COLUMNS.contains(&columns))
+        {
+            return Err(invalid("a dashboard can have 4 to 24 columns"));
+        }
         let mut ids = BTreeSet::new();
         for widget in &self.widgets {
             if !is_word(&widget.id) || !is_word(&widget.kind) || !ids.insert(&widget.id) {
                 return Err(invalid("a widget takes an id of its own and a kind"));
+            }
+            if widget
+                .at
+                .is_some_and(|at| at.x >= u16::from(*COLUMNS.end()) * 2 || at.y > LOWEST)
+            {
+                return Err(invalid("a widget lies outside the dashboard"));
             }
             let size = serde_json::to_vec(&widget.config).map_or(usize::MAX, |text| text.len());
             if size > CONFIG_BYTES {
@@ -143,11 +169,13 @@ mod tests {
             kind: "card".to_owned(),
             size: WidgetSize::Small,
             thing: None,
+            at: None,
             config: Map::new(),
         };
         Board {
             id: id.to_owned(),
             name: format!(" {id} "),
+            columns: None,
             widgets: (0..widgets).map(widget).collect(),
         }
     }
@@ -169,6 +197,31 @@ mod tests {
         assert!(again.of("jan").is_empty());
         again.remove("ala", "home").await.expect("remove");
         assert_eq!(again.of("ala").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_widget_stays_where_it_was_put() {
+        let documents: Arc<dyn Documents> = Arc::new(MemoryDocuments::default());
+        let boards = Boards::open(documents.clone()).await.expect("boards");
+        let before = json!({ "id": "old", "name": "Old", "widgets": [{ "id": "a", "kind": "card", "size": "small" }] });
+        let old: Board = serde_json::from_value(before).expect("a board from before");
+        assert_eq!((old.columns, old.widgets[0].at), (None, None));
+        let mut placed = board("home", 1);
+        placed.columns = Some(12);
+        placed.widgets[0].at = Some(Spot { x: 7, y: 3 });
+        boards.put("ala", placed).await.expect("put");
+        let again = Boards::open(documents).await.expect("boards").of("ala");
+        assert_eq!(again[0].columns, Some(12));
+        assert_eq!(again[0].widgets[0].at, Some(Spot { x: 7, y: 3 }));
+        let mut wide = board("home", 0);
+        wide.columns = Some(25);
+        let mut far = board("home", 1);
+        far.widgets[0].at = Some(Spot { x: 48, y: 0 });
+        let mut deep = board("home", 1);
+        deep.widgets[0].at = Some(Spot { x: 0, y: 2_001 });
+        for wrong in [wide, far, deep] {
+            assert!(boards.put("ala", wrong).await.is_err());
+        }
     }
 
     #[tokio::test]

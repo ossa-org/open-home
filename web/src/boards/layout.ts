@@ -4,6 +4,9 @@ export const GAP = 12;
 export const CELL = 80;
 const FEWEST = 4;
 const MOST = 12;
+const LARGEST_CELL = 120;
+const SMALLEST_CELL = 63;
+const FEWEST_FREE = 6;
 const HEADING_ROWS = 0.5;
 
 /** Width and height of each size, in cells. */
@@ -21,13 +24,30 @@ export function gridOf(width: number): { columns: number; cell: number } {
   return { columns, cell: Math.min(CELL, (width - (columns - 1) * GAP) / columns) };
 }
 
+/** A grid to put widgets on by hand. Its cells grow to fill the board. */
+export type FreeGrid = { columns: number; cell: number };
+
+/** The most columns that a person can choose on a board this wide, or none on a phone. */
+export function mostColumns(width: number): number {
+  const fit = Math.floor((width + GAP) / (SMALLEST_CELL + GAP));
+  return fit < FEWEST_FREE ? 0 : Math.min(MOST, fit);
+}
+
+export const fewestColumns = FEWEST_FREE;
+
+/** The grid with this many columns, unless the board is too narrow for it. */
+export function freeGridOf(width: number, columns: number): FreeGrid | undefined {
+  const cell = Math.min(LARGEST_CELL, (width - (columns - 1) * GAP) / columns);
+  return cell < SMALLEST_CELL ? undefined : { columns, cell };
+}
+
 /**
- * Finds a place for every widget. They go in order, each to the first gap that takes it. A heading
+ * Finds a place for every widget. With `isFree` each lies where it was put, and otherwise they go in order, each to the first gap that takes it. A heading
  * begins a part of its own. Within a part every row is in the middle of the board, and what is lower
  * than its neighbours is in the middle of the row. While the board is edited an empty part has a row
  * to put something in.
  */
-export function placesOf(widgets: Widget[], columns: number, isEditing = false): Places {
+export function placesOf(widgets: Widget[], columns: number, isEditing = false, isFree = false): Places {
   const tops = [0];
   const empty: Place[] = [];
   const places = new Map<string, Place>();
@@ -39,7 +59,7 @@ export function placesOf(widgets: Widget[], columns: number, isEditing = false):
       top += 1;
       return;
     }
-    const packed = pack(part, columns);
+    const packed = isFree ? settle(part, columns) : pack(part, columns);
     for (const [id, place] of packed.places) {
       places.set(id, { ...place, y: place.y + top });
     }
@@ -59,6 +79,52 @@ export function placesOf(widgets: Widget[], columns: number, isEditing = false):
   close();
   return { places, empty, tops, rows: top };
 }
+
+const HALF = 2;
+
+const meet = (one: Place, two: Place) =>
+  one.x < two.x + two.width && two.x < one.x + one.width && one.y < two.y + two.height && two.y < one.y + one.height;
+
+/**
+ * Leaves every widget of a part where it was put. The first ones keep their place, and what would lie
+ * over them goes down. One that was never put anywhere takes the first gap.
+ */
+export function settle(widgets: Widget[], columns: number): { places: Map<string, Place>; height: number } {
+  const places = new Map<string, Place>();
+  const blockOf = (place: Place) => [...places.values()].find((other) => meet(place, other));
+  const sizeOf = ({ size }: Widget) => ({ width: Math.min(SPANS[size][0], columns), height: SPANS[size][1] });
+  for (const widget of widgets.filter(({ at }) => at)) {
+    const { width, height } = sizeOf(widget);
+    const { x, y } = widget.at ?? { x: 0, y: 0 };
+    const place = { x: Math.min(x / HALF, columns - width), y: y / HALF, width, height };
+    for (let block = blockOf(place); block; block = blockOf(place)) {
+      place.y = block.y + block.height;
+    }
+    places.set(widget.id, place);
+  }
+  for (const widget of widgets.filter(({ at }) => !at)) {
+    const place = { x: 0, y: 0, ...sizeOf(widget) };
+    while (blockOf(place)) {
+      const isEnd = place.x + place.width >= columns;
+      place.x = isEnd ? 0 : place.x + 1;
+      place.y += isEnd ? 1 : 0;
+    }
+    places.set(widget.id, place);
+  }
+  return { places, height: Math.max(0, ...[...places.values()].map(({ y, height }) => y + height)) };
+}
+
+/** Writes the places of a part into its widgets, to be kept. */
+export const pin = (widgets: Widget[], places: Map<string, Place>, top = 0): Widget[] =>
+  widgets.map((widget) => {
+    const place = places.get(widget.id);
+    return place && widget.kind !== "heading"
+      ? { ...widget, at: { x: Math.round(place.x * HALF), y: Math.round((place.y - top) * HALF) } }
+      : widget;
+  });
+
+/** Where the widgets of a part begin, under the heading if there is one. */
+export const bodyOf = (tops: number[], part: number) => tops[part] + (part > 0 ? HEADING_ROWS : 0);
 
 function pack(widgets: Widget[], columns: number) {
   const places = new Map<string, Place>();

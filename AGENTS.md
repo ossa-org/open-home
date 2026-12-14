@@ -56,7 +56,7 @@ A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image 
 
 **Let a schema draw the settings.** A widget or an action of a plugin is set up with the form from its JSON Schema. The portal has no settings for one plugin.
 
-**Keep every screen symmetric.** The bar has one button on each side and the name in the middle. Everything else is in the middle, or has a partner of the same size on the other side. Settings are titled cards (`web/src/settings/Group.tsx`): the title is on the left above the card, a row has its name on the left and one value on the right, and an action is the last row, as wide as the card. No button floats between cards. `web/src/boards/layout.ts` keeps each row of a dashboard in the middle.
+**Keep every screen symmetric.** The bar has one button on each side and the name in the middle. Everything else is in the middle, or has a partner of the same size on the other side. Settings are titled cards (`web/src/settings/Group.tsx`): the title is on the left above the card, a row has its name on the left and one value on the right, and an action is the last row, as wide as the card. No button floats between cards. `web/src/boards/layout.ts` keeps each row of a dashboard in the middle until a person puts the widgets somewhere else.
 
 **Say only what is needed.** A label names the thing and a button says what it does. There is no sentence that explains a heading, and a message is a few words.
 

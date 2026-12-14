@@ -15,9 +15,9 @@ export default mergeConfig(
         exclude: ["src/**/*.test.{ts,tsx}", "src/testing/**", "src/**/*.d.ts"],
         reporter: ["text", "html", "lcov"],
         thresholds: {
-          lines: 25,
-          functions: 20,
-          branches: 20,
+          lines: 28,
+          functions: 23,
+          branches: 21,
           "src/PluginIcon.tsx": { lines: 100, functions: 100, branches: 100 },
         },
       },

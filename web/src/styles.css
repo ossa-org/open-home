@@ -103,7 +103,12 @@ button:disabled {
   gap: 12px;
   height: calc(56px + env(safe-area-inset-top));
   padding: env(safe-area-inset-top) var(--edge) 0;
-  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+  background: var(--side);
+}
+
+.bar + :is(.tabs, .notice) {
+  margin-top: 16px;
 }
 
 .bar h1 {
@@ -560,6 +565,7 @@ button.face {
 
 .face-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 10px;
   width: 100%;
@@ -621,11 +627,11 @@ button.face {
 }
 
 [data-size="wide"] .face-card {
-  grid-template-columns: auto 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   place-content: center stretch;
   align-items: center;
-  gap: 20px;
-  padding: 16px 20px;
+  gap: 8px;
+  padding: 12px;
 }
 
 [data-size="large"] .face-card {
@@ -636,18 +642,18 @@ button.face {
 .face-controls {
   display: flex;
   justify-content: center;
-  gap: 4px;
   width: 100%;
 }
 
 .face-controls .control {
-  width: 48px;
+  flex: 0 1 48px;
+  min-width: 0;
   height: 44px;
   border-radius: 22px;
 }
 
 .face-controls .control-main {
-  width: 64px;
+  flex-basis: 64px;
 }
 
 .face .row {
@@ -869,6 +875,57 @@ button.face:focus-visible {
   font-size: 17px;
   font-weight: 600;
   pointer-events: none;
+}
+
+.home[data-free="true"] {
+  align-content: start;
+}
+
+.home[data-placing="true"] {
+  grid-template-rows: 1fr auto;
+  align-content: stretch;
+  gap: 16px;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+.home[data-placing="true"] .board {
+  min-height: 100%;
+}
+
+.board-grid {
+  position: absolute;
+  inset-block: -6px 0;
+  background-image: radial-gradient(circle at 1px 1px, var(--text-off) 1px, transparent 1.5px);
+}
+
+.columns-bar {
+  position: sticky;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 3;
+  justify-self: center;
+}
+
+.columns-now {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-width: 168px;
+  padding-inline: 12px;
+  border-radius: 24px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-soft);
+}
+
+.columns-now strong {
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.columns-now:hover:not(:disabled) {
+  background: var(--hover);
 }
 
 .board-gap {
@@ -1961,7 +2018,8 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .control:disabled {
-  color: var(--text-off);
+  color: var(--text);
+  opacity: 0.3;
 }
 
 .control-main,

@@ -1,5 +1,5 @@
 import type { Widget, WidgetSize } from "../types";
-import { placesOf, SPANS, type Place } from "./layout";
+import { bodyOf, pin, placesOf, settle, SPANS, type Place } from "./layout";
 import { move } from "./widgets";
 
 /** A spot on the board, in cells. */
@@ -38,8 +38,71 @@ export function aim(widgets: Widget[], id: string, spot: Spot, columns: number):
   if (!held) {
     return { over: "", widgets };
   }
-  return isGroup(held) ? aimGroup(widgets, id, spot, columns) : aimWidget(widgets, held, spot, columns);
+  if (isGroup(held)) {
+    const { tops, rows } = placesOf(widgets, columns, true);
+    return aimGroup(widgets, id, spot, tops, rows);
+  }
+  return aimWidget(widgets, held, spot, columns);
 }
+
+const isAbove = (left: Widget, right: Widget) =>
+  (left.at?.y ?? 0) - (right.at?.y ?? 0) || (left.at?.x ?? 0) - (right.at?.x ?? 0);
+
+/** A part with one widget that stays where it is put, while the others make room below it. */
+function settleAround(part: Widget[], id: string, columns: number): Widget[] {
+  const inOrder = part.filter(({ kind }) => kind !== "heading").toSorted(isAbove);
+  const first = inOrder.filter((widget) => widget.id === id);
+  const { places } = settle([...first, ...inOrder.filter((widget) => widget.id !== id)], columns);
+  return [...part.filter(isGroup), ...pin(inOrder, places).toSorted(isAbove)];
+}
+
+/** The widgets with the places they have now, so that they can be moved one by one. */
+export function pinAll(widgets: Widget[], columns: number, isFree: boolean): Widget[] {
+  const { places, tops } = placesOf(widgets, columns, false, isFree);
+  return groupsOf(widgets).flatMap((part, at) => settleAround(pin(part, places, bodyOf(tops, at)), "", columns));
+}
+
+/**
+ * The board when a widget is held with its corner at a spot, on a grid that keeps it there. The group
+ * is the one under `hand`. A group that is held moves as on every board.
+ */
+export function aimFree(widgets: Widget[], id: string, hand: Spot, corner: Spot, columns: number): Aim {
+  const held = widgets.find((widget) => widget.id === id);
+  const { tops, rows } = placesOf(widgets, columns, true, true);
+  if (!held || isGroup(held)) {
+    return held ? aimGroup(widgets, id, hand, tops, rows) : { over: "", widgets };
+  }
+  const part = Math.max(0, tops.findLastIndex((top) => top <= hand.y));
+  const width = Math.min(SPANS[held.size][0], columns);
+  const at = {
+    x: Math.round(Math.min(Math.max(0, corner.x), columns - width) * 2),
+    y: Math.round(Math.max(0, corner.y - bodyOf(tops, part)) * 2),
+  };
+  const groups = groupsOf(widgets.filter((widget) => widget !== held));
+  const next = groups.with(part, settleAround([...groups[part], { ...held, at }], id, columns));
+  return { over: `${part} ${at.x} ${at.y}`, widgets: next.flat() };
+}
+
+/** Moves a widget by half a cell, for the arrow keys. */
+export function nudge(widgets: Widget[], id: string, right: number, down: number, columns: number): Widget[] {
+  return groupsOf(widgets).flatMap((part) => {
+    const held = part.find((widget) => widget.id === id);
+    if (!held?.at) {
+      return part;
+    }
+    const most = (columns - Math.min(SPANS[held.size][0], columns)) * 2;
+    const at = { x: Math.min(most, Math.max(0, held.at.x + right)), y: Math.max(0, held.at.y + down) };
+    return settleAround(part.map((widget) => (widget === held ? { ...held, at } : widget)), id, columns);
+  });
+}
+
+/** Gives a widget another size where it lies, and the others make room. */
+export const resizeFree = (widgets: Widget[], id: string, size: WidgetSize, columns: number): Widget[] =>
+  groupsOf(widgets).flatMap((part) =>
+    part.some((widget) => widget.id === id)
+      ? settleAround(part.map((widget) => (widget.id === id ? { ...widget, size } : widget)), id, columns)
+      : part,
+  );
 
 function aimWidget(widgets: Widget[], held: Widget, spot: Spot, columns: number): Aim {
   const { places, rows, tops } = placesOf(widgets, columns, true);
@@ -64,8 +127,7 @@ function aimWidget(widgets: Widget[], held: Widget, spot: Spot, columns: number)
   return { over: `group ${at}`, widgets: next.flat() };
 }
 
-function aimGroup(widgets: Widget[], id: string, spot: Spot, columns: number): Aim {
-  const { rows, tops } = placesOf(widgets, columns, true);
+function aimGroup(widgets: Widget[], id: string, spot: Spot, tops: number[], rows: number): Aim {
   const groups = groupsOf(widgets);
   const from = groups.findIndex(([first]) => first?.id === id);
   const at = Math.max(1, tops.findLastIndex((top) => top <= Math.max(0, spot.y)));

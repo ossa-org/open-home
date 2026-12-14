@@ -53,7 +53,7 @@ export function wear(look: Partial<Look> | null | undefined) {
   document.documentElement.style.cssText = style;
   for (const scheme of ["light", "dark"] as const) {
     const shown = next.mode === "system" ? scheme : next.mode;
-    document.querySelector(`meta[name="theme-color"][media*="${scheme}"]`)?.setAttribute("content", theme[shown].paper);
+    document.querySelector(`meta[name="theme-color"][media*="${scheme}"]`)?.setAttribute("content", theme[shown].side);
   }
   localStorage.setItem(KEPT, JSON.stringify(next));
   localStorage.setItem(KEPT_STYLE, style);
