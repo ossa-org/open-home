@@ -97,7 +97,7 @@ The settings of an action or of a plugin's widget are a form made from their JSO
 
 The places are worked out in `web/src/boards/layout.ts` from the order and the sizes, so one dashboard fits a phone and a wall.
 
-A page of a plugin, whole or as a widget, wears the theme and the mode of the portal and speaks its language. It cannot reach the portal, so `web/src/PluginFrame.tsx` gives it these in the name of its frame, and in a message when they change. The plugin brings its icon as `icon.svg` and its words as `languages/<language>.json` beside its page. The contract is in the [SDK](https://github.com/ossa-org/open-home-sdk#look-and-language).
+A page of a plugin, whole or as a widget, wears the theme and the mode of the portal and speaks its language. It cannot reach the portal, so `web/src/PluginFrame.tsx` gives it these in the name of its frame, and in a message when they change. The plugin brings its icon as `icon.svg`, of which the portal uses the shape and colours it as its own icons, and its words as `languages/<language>.json` beside its page. The contract is in the [SDK](https://github.com/ossa-org/open-home-sdk#look-and-language).
 
 ## The bus
 

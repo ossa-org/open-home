@@ -851,9 +851,10 @@ button.face:focus-visible {
 
 .plugin-icon {
   flex: none;
-  width: 22px;
-  height: 22px;
-  margin: -2px;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: center / contain no-repeat;
 }
 
 .file-drop {

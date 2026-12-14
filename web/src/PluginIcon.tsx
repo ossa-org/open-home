@@ -12,7 +12,10 @@ async function brings(address: string): Promise<boolean> {
   return answer.ok;
 }
 
-/** The icon that a plugin brings as `icon.svg`, or a piece of a puzzle when it has none. */
+/**
+ * The icon that a plugin brings as `icon.svg`, or a piece of a puzzle when it has none. Only its shape
+ * is used: it takes the colour of the words beside it, as every other icon does.
+ */
 export function PluginIcon({ plugin }: { plugin: string }) {
   const address = `/api/plugins/${plugin}/picture/icon.svg`;
   const { data: isThere } = useQuery({
@@ -22,5 +25,9 @@ export function PluginIcon({ plugin }: { plugin: string }) {
     retry: true,
     retryDelay: RETRY_MS,
   });
-  return isThere ? <img className="plugin-icon" src={address} alt="" draggable={false} /> : <Puzzle size={18} />;
+  return isThere ? (
+    <span className="plugin-icon" style={{ maskImage: `url("${address}")` }} aria-hidden="true" />
+  ) : (
+    <Puzzle size={18} />
+  );
 }
