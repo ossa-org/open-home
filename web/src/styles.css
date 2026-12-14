@@ -82,16 +82,7 @@ button:disabled {
 }
 
 .logo {
-  fill: none;
-  stroke: var(--ink);
-  stroke-width: 7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.logo circle {
   fill: var(--ink);
-  stroke: none;
 }
 
 .screen {

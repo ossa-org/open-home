@@ -122,6 +122,17 @@ Open Home checks that it fits this version and your machine before you can insta
 | `OPEN_HOME_CATALOG` | The address of another catalog, a file like [catalog.json](catalog.json) |
 | `OPEN_HOME_PLAIN_SOURCES` | `yes` allows repositories over plain HTTP, for a server in your own network |
 
+### Nightly
+
+Every night the newest `main` becomes an image, when something changed. To run it, put `OPEN_HOME_TAG=nightly` into `.env`, and use this to get it and to update it:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Make a backup first. An older version may not read the data of a newer one.
+
 ### Postgres
 
 **To use Postgres for everything**, put `POSTGRES_PASSWORD=...` into `.env` and run:
