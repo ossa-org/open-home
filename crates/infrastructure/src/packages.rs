@@ -373,7 +373,7 @@ fn whole(folder: &Path) -> Outcome<Manifest> {
     std::fs::File::open(folder.join(&manifest.run))
         .and_then(|program| program.take(HEAD_BYTES).read_to_end(&mut head))
         .map_err(|_| bad(format!("the package has no `{}`", manifest.run)))?;
-    if fits(&head) {
+    if fits(&head, std::env::consts::ARCH) {
         Ok(manifest)
     } else {
         Err(bad(format!(
@@ -383,12 +383,21 @@ fn whole(folder: &Path) -> Outcome<Manifest> {
     }
 }
 
+/// The number of a processor in the head of an ELF file. All of these have the low byte first.
+fn machine(processor: &str) -> Option<u8> {
+    match processor {
+        "x86_64" => Some(0x3e),
+        "aarch64" => Some(0xb7),
+        "arm" => Some(0x28),
+        "riscv64" => Some(0xf3),
+        _ => None,
+    }
+}
+
 /// Whether a program with this beginning can run here: a script, or a program for this processor.
-fn fits(head: &[u8]) -> bool {
-    let machine = match std::env::consts::ARCH {
-        "x86_64" => 0x3e,
-        "aarch64" => 0xb7,
-        _ => return !head.is_empty(),
+fn fits(head: &[u8], processor: &str) -> bool {
+    let Some(machine) = machine(processor) else {
+        return !head.is_empty();
     };
     match head {
         [b'#', b'!', ..] => true,
@@ -527,15 +536,20 @@ mod tests {
             head.extend([machine, 0]);
             head
         };
-        assert!(fits(b"#!/bin/sh\n"));
-        assert!(!fits(b""));
-        assert!(!fits(&elf(0x28)), "a 32 bit ARM");
-        let own = if cfg!(target_arch = "x86_64") {
-            0x3e
-        } else {
-            0xb7
-        };
-        assert_eq!(fits(&elf(own)), cfg!(target_os = "linux"));
+        let all = [
+            ("x86_64", 0x3e),
+            ("aarch64", 0xb7),
+            ("arm", 0x28),
+            ("riscv64", 0xf3),
+        ];
+        for (processor, own) in all {
+            assert!(fits(b"#!/bin/sh\n", processor));
+            assert!(!fits(b"", processor));
+            for (_, machine) in all {
+                let expected = cfg!(target_os = "linux") && machine == own;
+                assert_eq!(fits(&elf(machine), processor), expected, "{processor}");
+            }
+        }
     }
 
     #[tokio::test]

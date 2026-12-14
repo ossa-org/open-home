@@ -1,5 +1,0 @@
-services:
-  open-home:
-    network_mode: !reset null
-    ports:
-      - 8080:8080
