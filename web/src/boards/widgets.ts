@@ -1,7 +1,7 @@
 import { heard, t } from "../i18n";
 import { actionsOf, choicesOf, controlOf, labelOf, reaches, rowsOf, byArea, meaning, startOf } from "../things/describe";
 import { keyOf } from "../things/store";
-import type { Board, Schema, Shown, ThingRef, Widget, WidgetSize } from "../types";
+import type { AppLink, Board, Schema, Shown, ThingRef, Widget, WidgetSize } from "../types";
 
 export const HOME = "home";
 
@@ -211,7 +211,7 @@ export function titleOf(widget: Widget, all: Things): string {
   }
 }
 
-export type Offered = { key: string; title: string; text: string; make: () => Widget };
+export type Offered = { key: string; plugin?: string; title: string; text: string; make: () => Widget };
 
 const widget = (kind: string, size: WidgetSize, config: object, thing?: Shown): Widget => ({
   id: newId(),
@@ -221,17 +221,25 @@ const widget = (kind: string, size: WidgetSize, config: object, thing?: Shown): 
   config: config as Record<string, unknown>,
 });
 
-/** What can be put on a board, the widgets of the plugins first. */
+/** What can be put on a board, the widgets of the plugins first. Things that share a widget offer it once. */
 export function offersOf(all: Things): Offered[] {
   const things = [...all.values()];
-  const offers: Offered[] = things.flatMap((shown) =>
-    Object.entries(shown.thing.widgets ?? {}).map(([view, spec]) => ({
-      key: `${keyOf(shown.plugin, shown.thing.id)}/${view}`,
-      title: heard(spec.title),
-      text: spec.description ? heard(spec.description) : shown.thing.title,
-      make: () => widget("view", spec.sizes[0], { view, settings: spec.config ? startOf(spec.config) : {} }, shown),
-    })),
-  );
+  const views = new Map<string, Offered>();
+  for (const shown of things) {
+    for (const [view, spec] of Object.entries(shown.thing.widgets ?? {})) {
+      const key = keyOf(shown.plugin, view);
+      if (!views.has(key)) {
+        views.set(key, {
+          key,
+          plugin: shown.plugin,
+          title: heard(spec.title),
+          text: spec.description ? heard(spec.description) : shown.thing.title,
+          make: () => widget("view", spec.sizes[0], { view, settings: spec.config ? startOf(spec.config) : {} }, shown),
+        });
+      }
+    }
+  }
+  const offers = [...views.values()];
   const able = things.find((shown) => doablesOf(shown).some(({ ready }) => ready)) ?? things.find((shown) => doablesOf(shown).length);
   const telling = things.find((shown) => propertyOf(shown));
   if (things.length > 0) {
@@ -267,6 +275,16 @@ export function offersOf(all: Things): Offered[] {
     make: () => widget("heading", "wide", { title: t("Room") }),
   });
   return offers;
+}
+
+/** The offers under the names of their plugins, and what the portal brings itself at the end. */
+export function groupsOf(offers: Offered[], apps: AppLink[]): [string, Offered[]][] {
+  const groups = new Map<string | undefined, Offered[]>();
+  for (const offer of offers) {
+    groups.set(offer.plugin, [...(groups.get(offer.plugin) ?? []), offer]);
+  }
+  const nameOf = (plugin?: string) => (plugin === undefined ? "Open Home" : (apps.find(({ id }) => id === plugin)?.name ?? plugin));
+  return [...groups].map(([plugin, own]) => [nameOf(plugin), own]);
 }
 
 /** Where the page of a widget is, inside the view of its plugin. */

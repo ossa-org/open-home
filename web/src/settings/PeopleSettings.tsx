@@ -9,6 +9,7 @@ import { Group } from "./Group";
 import { RoleDialog } from "./RoleDialog";
 import { roleName } from "./words";
 import { t } from "../i18n";
+import { ending, field, form, plate, problemText, push } from "../styles";
 
 const ADMINISTRATOR = "administrator";
 
@@ -92,10 +93,10 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
 
   return (
     <Dialog label={t("Add person")} onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void add(event)} onChange={clear}>
+      <form className={form} onSubmit={(event) => void add(event)} onChange={clear}>
         <h2>{t("Add person")}</h2>
         <input
-          className="field"
+          className={field}
           aria-label={t("Name")}
           placeholder={t("Name")}
           autoComplete="off"
@@ -105,7 +106,7 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
           onChange={(event) => setName(event.target.value)}
         />
         <NewPassword label={t("Password")} name={name} value={password} onChange={setPassword} />
-        <div className="rows">
+        <div className={plate}>
           <label className="row">
             <span>{t("Role")}</span>
             <select value={role} onChange={(event) => setRole(event.target.value)}>
@@ -117,14 +118,14 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
             </select>
           </label>
         </div>
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push" onClick={onClose}>
+        <div className={ending}>
+          <button type="button" className={push()} onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={push("main")} disabled={busy}>
             {t("Add")}
           </button>
         </div>
@@ -180,9 +181,9 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
   }
   return (
     <Dialog label={person.name} onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void save(event)} onChange={clear}>
+      <form className={form} onSubmit={(event) => void save(event)} onChange={clear}>
         <h2>{person.name}</h2>
-        <div className="rows">
+        <div className={plate}>
           <label className="row">
             <span>{t("Role")}</span>
             <select value={role} onChange={(event) => setRole(event.target.value)}>
@@ -203,14 +204,14 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
           )}
         </div>
         <NewPassword label={t("New password")} name={person.name} value={password} required={false} onChange={setPassword} />
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push danger" disabled={isMe} onClick={() => setRemoving(true)}>
+        <div className={ending}>
+          <button type="button" className={push("remove")} disabled={isMe} onClick={() => setRemoving(true)}>
             {t("Remove")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={push("main")} disabled={busy}>
             {t("Save")}
           </button>
         </div>

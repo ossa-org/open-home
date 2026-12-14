@@ -18,20 +18,20 @@ export function Check({ isSolved, disabled }: CheckProps) {
   const words = !isOn ? t("I’m not a robot") : isSolved ? t("Verified") : t("Verifying");
 
   return (
-    <div className="check">
-      <label>
+    <div className="relative h-11 w-full rounded-lg bg-hover">
+      <label className="grid h-full cursor-pointer grid-cols-[46px_1fr_46px] items-center px-2">
         <input
           type="checkbox"
           role="switch"
-          className="switch"
+          className="switch checked:bg-energy"
           required
           disabled={disabled}
           checked={isOn}
           onChange={(event) => setOn(event.target.checked)}
         />
-        <span role="status">{words}</span>
+        <span role="status" className="text-normal">{words}</span>
       </label>
-      <a href="https://altcha.org" target="_blank" rel="noreferrer" aria-label="ALTCHA" title={t("Protected by ALTCHA")}>
+      <a className="absolute inset-[0_8px_0_auto] grid w-11.5 place-items-center text-soft hover:text-normal" href="https://altcha.org" target="_blank" rel="noreferrer" aria-label="ALTCHA" title={t("Protected by ALTCHA")}>
         <svg width="24" height="24" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
           {MARK.map((path) => (
             <path key={path} d={path} />

@@ -4,7 +4,8 @@ use open_home_server::{Config, Door, connect, open, router};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
-#[tokio::main]
+/// A home asks little at a time, so two threads are as fast as one for every core and hold less memory.
+#[tokio::main(worker_threads = 2)]
 async fn main() -> std::process::ExitCode {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()

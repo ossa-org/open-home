@@ -6,7 +6,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::uri::PathAndQuery;
-use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, Version, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, middleware};
@@ -205,6 +205,7 @@ async fn pass(
     mut request: Request,
 ) -> Result<Response, Failure> {
     let away = |_| Failure::new(FailureCode::Unavailable, "the plugin does not answer");
+    *request.version_mut() = Version::HTTP_11;
     let headers = request.headers_mut();
     for name in DROPPED {
         headers.remove(name);

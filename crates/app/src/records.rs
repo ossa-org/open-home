@@ -14,6 +14,8 @@ pub struct Person {
     #[serde(default)]
     pub look: Option<Look>,
     #[serde(default)]
+    pub degrees: Option<Degrees>,
+    #[serde(default)]
     pub hidden: Vec<Notice>,
 }
 
@@ -49,6 +51,14 @@ pub enum Mode {
     System,
     Light,
     Dark,
+}
+
+/// What a person reads temperatures in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Degrees {
+    Celsius,
+    Fahrenheit,
 }
 
 /// A name for what several people may do.

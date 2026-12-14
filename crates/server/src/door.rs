@@ -1,6 +1,7 @@
 //! One port for everybody. It speaks HTTPS with the certificate of the portal, and sends whoever
 //! comes with plain HTTP there. Keys are agreed with ML-KEM beside X25519, so what somebody records
-//! today stays closed to a quantum computer.
+//! today stays closed to a quantum computer. HTTP/2 carries everything a browser asks over one
+//! connection: over HTTP/1.1 it opens six at most, and each widget keeps one for its changes.
 
 use std::io;
 use std::net::SocketAddr;
@@ -216,7 +217,7 @@ fn config(certificate: Arc<dyn ResolvesServerCert>) -> Result<Arc<ServerConfig>,
         .map_err(|error| error.to_string())?
         .with_no_client_auth()
         .with_cert_resolver(certificate);
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     Ok(Arc::new(config))
 }
 
@@ -231,7 +232,9 @@ fn provider() -> Arc<CryptoProvider> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::Body;
     use axum::routing::get;
+    use hyper_util::rt::{TokioExecutor, TokioIo};
     use open_home_app::Certifier;
     use open_home_infrastructure::OwnCertifier;
     use rustls::crypto::{SupportedKxGroup, WebPkiSupportedAlgorithms};
@@ -351,6 +354,50 @@ mod tests {
             ..Visitor::default()
         };
         assert!(home.visit(old).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_dashboard_of_many_widgets_leaves_room_for_a_request() {
+        let router = Router::new()
+            .route(
+                "/changes",
+                get(|| async {
+                    Body::from_stream(futures_util::stream::pending::<io::Result<Vec<u8>>>())
+                }),
+            )
+            .fallback(|| async { "in" });
+        let home = home().await;
+        let mut client = ClientConfig::builder_with_provider(provider())
+            .with_protocol_versions(&[&version::TLS13])
+            .expect("client")
+            .with_root_certificates(home.roots.clone())
+            .with_no_client_auth();
+        client.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        let stream = TcpStream::connect(home.address).await.expect("connect");
+        tokio::spawn(home.door.serve(router));
+        let name = ServerName::try_from("open-home").expect("name");
+        let connector = TlsConnector::from(Arc::new(client));
+        let stream = connector.connect(name, stream).await.expect("shaken");
+        assert_eq!(stream.get_ref().1.alpn_protocol(), Some(&b"h2"[..]));
+
+        let (sender, connection) =
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(stream))
+                .await
+                .expect("http/2");
+        tokio::spawn(connection);
+        let ask = |path: &str| {
+            let request = Request::get(format!("https://open-home{path}")).body(Body::empty());
+            sender.clone().send_request(request.expect("request"))
+        };
+        let mut open = Vec::new();
+        for _ in 0..40 {
+            open.push(ask("/changes").await.expect("changes"));
+        }
+        let answer = tokio::time::timeout(Duration::from_secs(2), ask("/")).await;
+        assert_eq!(
+            answer.expect("in time").expect("answer").status(),
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]

@@ -1,3 +1,4 @@
+import type { Degrees } from "./degrees";
 import type { Look } from "./look";
 import type { ActionMeaning, Kind, Meaning } from "./things/words";
 
@@ -79,7 +80,7 @@ export type Board = { id: string; name: string; columns?: number; widgets: Widge
 
 export type Shown = { plugin: string; level: Level; thing: Thing };
 
-export type Me = { id: string; name: string; admin: boolean; language: string | null; look: Look | null; hidden: Notice[]; weak: boolean; guarded: boolean };
+export type Me = { id: string; name: string; admin: boolean; language: string | null; look: Look | null; degrees: Degrees | null; hidden: Notice[]; weak: boolean; guarded: boolean };
 
 export type Notice = "password" | "protection";
 

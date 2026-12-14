@@ -401,6 +401,7 @@ fn refused(error: WebauthnError) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::authenticator::Authenticator;
     use crate::testing::{PASSWORD, bench};
 
     #[test]
@@ -448,5 +449,132 @@ mod tests {
         let asked = people.ask_for_passkey(origin).expect("question");
         assert_eq!(asked.options["userVerification"], "required");
         assert!(!asked.pass.contains("home.example"));
+    }
+
+    const HOME: &str = "https://home.example";
+
+    async fn add(
+        people: &People,
+        who: &SignedIn,
+        phone: &mut Authenticator,
+        name: &str,
+    ) -> Outcome<()> {
+        let question = people.begin_passkey(who, PASSWORD.to_owned(), HOME).await?;
+        let answer = phone.register(&question.options, HOME);
+        people.add_passkey(who, &question.pass, name, &answer).await
+    }
+
+    fn enter(
+        phone: &mut Authenticator,
+        question: &PasskeyQuestion,
+        origin: &str,
+    ) -> PublicKeyCredential {
+        phone.sign(&question.options, "home.example", origin)
+    }
+
+    #[tokio::test]
+    async fn a_passkey_lets_its_person_in_and_each_question_works_once() {
+        let bench = bench().await;
+        let admin = bench.admin().await;
+        let people = &bench.portal.people;
+        let mut phone = Authenticator::new(7);
+        add(people, &admin, &mut phone, "Phone").await.expect("add");
+        assert!(people.knows_passkeys(HOME));
+        assert!(!people.knows_passkeys("https://home.example:8443"));
+        assert!(people.is_guarded(&admin.id));
+
+        let question = people.ask_for_passkey(HOME).expect("question");
+        let answer = enter(&mut phone, &question, HOME);
+        let key = people.sign_in_with_passkey(&question.pass, &answer).await;
+        let who = people.recognize(&key.expect("in").session).expect("who");
+        assert_eq!(who.id, admin.id);
+        let again = people.sign_in_with_passkey(&question.pass, &answer).await;
+        assert!(again.is_err(), "the same answer again");
+        assert!(people.protection(&who).passkeys[0].used.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_passkey_is_refused_unless_everything_about_it_is_right() {
+        let bench = bench().await;
+        let admin = bench.admin().await;
+        let people = &bench.portal.people;
+        let mut phone = Authenticator::new(7);
+        add(people, &admin, &mut phone, "Phone").await.expect("add");
+        let ask = || people.ask_for_passkey(HOME).expect("question");
+
+        let question = ask();
+        let elsewhere = enter(&mut phone, &question, "https://evil.example");
+        let refused = people.sign_in_with_passkey(&question.pass, &elsewhere);
+        assert!(refused.await.is_err(), "signed for another page");
+
+        let question = ask();
+        let other = enter(&mut phone, &ask(), HOME);
+        let refused = people.sign_in_with_passkey(&question.pass, &other);
+        assert!(refused.await.is_err(), "an answer to another question");
+
+        let question = ask();
+        let mut stranger = Authenticator::new(8);
+        let unknown = enter(&mut stranger, &question, HOME);
+        let refused = people.sign_in_with_passkey(&question.pass, &unknown);
+        assert!(refused.await.is_err(), "a key nobody has");
+
+        let question = ask();
+        phone.checks_the_person = false;
+        let unchecked = enter(&mut phone, &question, HOME);
+        let refused = people.sign_in_with_passkey(&question.pass, &unchecked);
+        assert!(refused.await.is_err(), "nobody checked who holds it");
+
+        let there = "https://home.example:8443";
+        let question = people.ask_for_passkey(there).expect("question");
+        phone.checks_the_person = true;
+        let other_port = enter(&mut phone, &question, there);
+        let refused = people.sign_in_with_passkey(&question.pass, &other_port);
+        assert!(refused.await.is_err(), "another program on this host");
+    }
+
+    #[tokio::test]
+    async fn a_passkey_is_added_once_by_the_one_who_asked_and_can_go() {
+        let bench = bench().await;
+        let admin = bench.admin().await;
+        let people = &bench.portal.people;
+        let mut phone = Authenticator::new(7);
+        add(people, &admin, &mut phone, "Phone").await.expect("add");
+        assert!(add(people, &admin, &mut phone, "Again").await.is_err());
+
+        let question = people.begin_passkey(&admin, PASSWORD.to_owned(), HOME);
+        let question = question.await.expect("question");
+        let answer = Authenticator::new(9).register(&question.options, HOME);
+        let somebody = SignedIn {
+            id: "somebody".to_owned(),
+            ..people.by_session(&admin.session).expect("who")
+        };
+        let stolen = people.add_passkey(&somebody, &question.pass, "Mine", &answer);
+        assert!(stolen.await.is_err(), "the question of another person");
+        let nameless = people.add_passkey(&admin, &question.pass, " ", &answer);
+        assert!(nameless.await.is_err());
+
+        let id = people.protection(&admin).passkeys[0].id.clone();
+        let wrong = people.remove_passkey(&admin, "wrong".to_owned(), &id);
+        assert!(wrong.await.is_err());
+        let missing = people.remove_passkey(&admin, PASSWORD.to_owned(), "other");
+        assert!(missing.await.is_err());
+        let gone = people.remove_passkey(&admin, PASSWORD.to_owned(), &id);
+        gone.await.expect("remove");
+        assert!(!people.knows_passkeys(HOME));
+    }
+
+    #[tokio::test]
+    async fn nobody_collects_passkeys_without_end() {
+        let bench = bench().await;
+        let admin = bench.admin().await;
+        let people = &bench.portal.people;
+        for seed in 1..=20 {
+            let mut phone = Authenticator::new(seed);
+            add(people, &admin, &mut phone, "Phone").await.expect("add");
+        }
+        let one_more = add(people, &admin, &mut Authenticator::new(21), "Phone").await;
+        assert!(one_more.is_err());
+        people.unguard(&admin.id).await.expect("unguard");
+        assert!(!people.is_guarded(&admin.id));
     }
 }

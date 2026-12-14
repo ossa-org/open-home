@@ -38,5 +38,5 @@ export function FileDrop({ disabled, onFile }: FileDropProps) {
     return () => listening.abort();
   }, []);
 
-  return isOver && createPortal(<div className="file-drop">{t("Drop the plugin here")}</div>, document.body);
+  return isOver && createPortal(<div className="pointer-events-none fixed inset-3 z-10 grid place-items-center rounded-3xl border-[1.5px] border-dashed border-soft bg-paper/85 text-xl font-semibold">{t("Drop the plugin here")}</div>, document.body);
 }

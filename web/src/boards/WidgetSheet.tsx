@@ -27,6 +27,7 @@ import {
   type ViewConfig,
 } from "./widgets";
 import { t, word } from "../i18n";
+import { ending, plate, plates, push, stepRemove, tabs } from "../styles";
 
 const SIZE_NAMES: Record<WidgetSize, string> = { mini: word("Mini"), small: word("Small"), wide: word("Wide"), large: word("Large") };
 const ORDER: WidgetSize[] = ["mini", "small", "wide", "large"];
@@ -58,7 +59,7 @@ export function WidgetSheet({ widget, isNew, onDone, onRemove, onClose }: Widget
 
   return (
     <Dialog label={plain} onClose={onClose}>
-      <div className="preview" inert>
+      <div className="preview -mx-3 grid w-[calc(100%+24px)] justify-center" inert>
         <div
           className="widget"
           data-kind={draft.kind}
@@ -71,7 +72,7 @@ export function WidgetSheet({ widget, isNew, onDone, onRemove, onClose }: Widget
         </div>
       </div>
       {sizes.length > 1 && (
-        <div className="tabs" role="group" aria-label={t("Size")}>
+        <div className={`${tabs} w-full`} role="group" aria-label={t("Size")}>
           {ORDER.filter((size) => sizes.includes(size)).map((size) => (
             <button key={size} type="button" aria-pressed={size === draft.size} onClick={() => setDraft({ ...draft, size })}>
               {t(SIZE_NAMES[size])}
@@ -79,7 +80,7 @@ export function WidgetSheet({ widget, isNew, onDone, onRemove, onClose }: Widget
           ))}
         </div>
       )}
-      <div className="rows">
+      <div className={plate}>
         {draft.kind !== "view" && (
           <label className="row">
             <span>{t("Title")}</span>
@@ -109,11 +110,11 @@ export function WidgetSheet({ widget, isNew, onDone, onRemove, onClose }: Widget
         {draft.kind === "view" && <ViewFields widget={draft} shown={shown} onSet={set} />}
       </div>
       {draft.kind === "button" && <ButtonFields config={draft.config as ButtonConfig} onSet={set} />}
-      <div className="dialog-actions">
-        <button type="button" className={isNew ? "push" : "push danger"} onClick={isNew ? onClose : onRemove}>
+      <div className={`${ending} sticky bottom-0 z-1 -mb-6 bg-paper pt-3 pb-6`}>
+        <button type="button" className={isNew ? push() : push("remove")} onClick={isNew ? onClose : onRemove}>
           {isNew ? t("Cancel") : t("Remove")}
         </button>
-        <button type="button" className="push push-main" onClick={() => onDone(draft)}>
+        <button type="button" className={push("main")} onClick={() => onDone(draft)}>
           {isNew ? t("Add") : t("Done")}
         </button>
       </div>
@@ -147,7 +148,7 @@ function ThingChoice({ label, current, fits, onChange }: ThingChoiceProps) {
           .filter(([key, shown]) => key === current || fits(shown))
           .map(([key, { thing }]) => (
             <option key={key} value={key}>
-              {thing.area ? `${thing.title}, ${thing.area}` : thing.title}
+              {thing.area && thing.area !== thing.title ? `${thing.title}, ${thing.area}` : thing.title}
             </option>
           ))}
       </select>
@@ -242,14 +243,14 @@ function ButtonFields({ config, onSet }: { config: ButtonConfig; onSet: (config:
 
   return (
     <>
-      <ol className="steps">
+      <ol className={`${plates} *:*:rounded-none *:*:bg-transparent`}>
         {steps.map((step, at) => (
           <li key={at}>
             <StepFields step={step} onChange={(next) => put(at, next)} />
             {steps.length > 1 && (
               <button
                 type="button"
-                className="step-remove danger"
+                className={stepRemove}
                 onClick={() => onSet({ steps: steps.filter((_, place) => place !== at) })}
               >
                 {t("Remove")}
@@ -261,17 +262,18 @@ function ButtonFields({ config, onSet }: { config: ButtonConfig; onSet: (config:
       {able.length > 0 && (
         <button
           type="button"
-          className="push push-wide"
+          className={push("plain", true)}
           onClick={() => onSet({ steps: [...steps, stepFor(able[0], doablesOf(able[0])[0])] })}
         >
           {t("Add action")}
         </button>
       )}
-      <div className="icons" role="group" aria-label={t("Icon")}>
+      <div className="grid w-full grid-cols-[repeat(7,40px)] justify-between gap-y-1" role="group" aria-label={t("Icon")}>
         {Object.entries(ICONS).map(([name, Icon]) => (
           <button
             key={name}
             type="button"
+            className="grid h-10 place-items-center rounded-lg text-soft hover:bg-hover aria-pressed:bg-accent aria-pressed:text-paper"
             aria-label={name}
             aria-pressed={icon === name}
             onClick={() => onSet({ icon: icon === name ? undefined : name })}
@@ -280,7 +282,7 @@ function ButtonFields({ config, onSet }: { config: ButtonConfig; onSet: (config:
           </button>
         ))}
       </div>
-      <div className="rows">
+      <div className={plate}>
         <Input
           control="switch"
           schema={{}}
@@ -301,7 +303,7 @@ function StepFields({ step, onChange }: { step: Step; onChange: (step: Step) => 
   const doable = doableOf(step, all);
   const { schema } = doable ?? {};
   return (
-    <div className="rows">
+    <div className={plate}>
       <ThingChoice
         label={t("Component")}
         current={key}

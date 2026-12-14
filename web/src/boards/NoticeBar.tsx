@@ -12,6 +12,8 @@ const WORDS = {
 };
 
 /** Says above a dashboard what is not safe yet, one thing at a time, until it is hidden. */
+const BUTTON = "grid h-8 min-w-22 place-items-center rounded-md px-4 font-medium hover:opacity-85";
+
 export function NoticeBar({ me }: { me: Me }) {
   const { busy, run } = useWork(tellProblem);
   const notice = noticeFor(me);
@@ -21,16 +23,16 @@ export function NoticeBar({ me }: { me: Me }) {
   const { text, action } = WORDS[notice];
 
   return (
-    <aside className="notice" aria-label={t("Safety")}>
-      <p>
+    <aside className="mx-(--edge) mt-4 flex flex-none flex-wrap items-center justify-center gap-x-5 gap-y-2.5 rounded-2xl bg-hover px-4 py-2.5" aria-label={t("Safety")}>
+      <p className="flex items-center gap-2.5 font-medium text-normal *:[svg]:flex-none *:[svg]:text-signal">
         <Shield />
         {t(text)}
       </p>
-      <div>
-        <a className="notice-main" {...to("/settings/account")}>
+      <div className="grid auto-cols-[1fr] grid-flow-col gap-2 max-[561px]:w-full">
+        <a className={`${BUTTON} bg-accent text-paper`} {...to("/settings/account")}>
           {t(action)}
         </a>
-        <button type="button" disabled={busy} onClick={() => void run(() => ask("DELETE", `notices/${notice}`))}>
+        <button type="button" className={`${BUTTON} bg-press`} disabled={busy} onClick={() => void run(() => ask("DELETE", `notices/${notice}`))}>
           {t("Hide")}
         </button>
       </div>

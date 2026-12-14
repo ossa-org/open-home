@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
+import { push } from "../styles";
 
 type FileButtonProps = { className?: string; accept: string; disabled?: boolean; onFile: (file: File) => void; children: ReactNode };
 
 /** A button that asks for a file. */
-export function FileButton({ className = "push", accept, disabled, onFile, children }: FileButtonProps) {
+export function FileButton({ className = push(), accept, disabled, onFile, children }: FileButtonProps) {
   return (
     <label className={className} data-disabled={disabled}>
       {children}

@@ -21,6 +21,12 @@ const END_PATIENCE: Duration = Duration::from_secs(5);
 const LINES: usize = 256;
 const LINE_BYTES: usize = 16 * 1024;
 const PASSED_ON: [&str; 4] = ["PATH", "LANG", "TZ", "RUST_LOG"];
+/// What keeps a process small, for the allocator of glibc and for Tokio. Other programs ignore it.
+const THRIFTY: [(&str, &str); 3] = [
+    ("MALLOC_ARENA_MAX", "2"),
+    ("MALLOC_TRIM_THRESHOLD_", "131072"),
+    ("TOKIO_WORKER_THREADS", "2"),
+];
 
 /// Runs every plugin as a process of its own, with its own user when the portal may choose one.
 #[derive(Debug)]
@@ -54,6 +60,7 @@ impl Processes {
                     .iter()
                     .filter_map(|name| Some((name, std::env::var_os(name)?))),
             )
+            .envs(THRIFTY)
             .env("HOME", &files)
             .env(environment::PLUGIN, launch.plugin.as_str())
             .env(environment::BUS, bus)
@@ -270,6 +277,15 @@ bus.connect(os.environ['OPEN_HOME_BUS'])
         assert_eq!(running.lines.recv().await.as_deref(), Some("[]"));
         drop(running.stop);
         assert_eq!(running.ended.await.as_deref(), Ok("it was stopped"));
+    }
+
+    #[tokio::test]
+    async fn a_plugin_is_told_to_stay_small() {
+        let script = format!(
+            "{CONNECT}print(os.environ['MALLOC_ARENA_MAX'], os.environ['TOKIO_WORKER_THREADS'], flush=True)\ntime.sleep(60)"
+        );
+        let (_, mut running, _directory) = run(&script).await.expect("run");
+        assert_eq!(running.lines.recv().await.as_deref(), Some("2 2"));
     }
 
     #[tokio::test]

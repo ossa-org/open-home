@@ -10,6 +10,7 @@ import type { Certificate } from "../types";
 import { FileButton } from "./FileButton";
 import { Group } from "./Group";
 import { dayOf } from "./words";
+import { ending, form, plate, problemText, push } from "../styles";
 
 const SOON_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -93,26 +94,26 @@ function OwnCertificate({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog label={t("Your certificate")} onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void replace(event)} onChange={clear}>
+      <form className={form} onSubmit={(event) => void replace(event)} onChange={clear}>
         <h2>{t("Your certificate")}</h2>
-        <div className="rows">
-          <FileButton className="pick" accept=".pem,.crt,.cer" onFile={setChain}>
+        <div className={plate}>
+          <FileButton className="flex min-h-11 cursor-pointer items-center justify-between gap-3 border-line px-3.5 py-2 not-first:border-t-[0.5px] *:[output]:min-w-0 *:[output]:truncate *:[output]:text-soft" accept=".pem,.crt,.cer" onFile={setChain}>
             {t("Certificate")}
             <output>{chain?.name ?? t("Choose a file")}</output>
           </FileButton>
-          <FileButton className="pick" accept=".pem,.key" onFile={setKey}>
+          <FileButton className="flex min-h-11 cursor-pointer items-center justify-between gap-3 border-line px-3.5 py-2 not-first:border-t-[0.5px] *:[output]:min-w-0 *:[output]:truncate *:[output]:text-soft" accept=".pem,.key" onFile={setKey}>
             {t("Key")}
             <output>{key?.name ?? t("Choose a file")}</output>
           </FileButton>
         </div>
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push" onClick={onClose}>
+        <div className={ending}>
+          <button type="button" className={push()} onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy || !chain || !key}>
+          <button type="submit" className={push("main")} disabled={busy || !chain || !key}>
             {t("Use")}
           </button>
         </div>

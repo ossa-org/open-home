@@ -2,6 +2,8 @@
 
 mod attempts;
 mod audit;
+#[cfg(test)]
+mod authenticator;
 mod backups;
 mod boards;
 mod certificates;
@@ -43,7 +45,7 @@ pub use ports::{
     Packages, Places, Runner, Running, Stream, Unpacked,
 };
 pub use puzzle::Puzzles;
-pub use records::{Every, Look, Mode, Notice, Person, Place, PluginRecord, Role};
+pub use records::{Degrees, Every, Look, Mode, Notice, Person, Place, PluginRecord, Role};
 pub use secrets::Secrets;
 pub use supervisor::{Health, LogEntry};
 pub use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};

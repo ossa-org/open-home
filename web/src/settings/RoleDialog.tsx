@@ -7,6 +7,7 @@ import type { AppLink, Grant, Level, Role, Target } from "../types";
 import { keyOfTarget, targetsOf } from "./grants";
 import { LEVEL, roleName } from "./words";
 import { t } from "../i18n";
+import { ending, field, form, plates, problemText, push, stepRemove } from "../styles";
 
 const FIRST: Grant = { on: "everything", level: "view" };
 
@@ -40,10 +41,10 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
 
   return (
     <Dialog label={role ? roleName(role) : t("Add role")} onClose={onClose}>
-      <form className="dialog-form" onSubmit={save}>
+      <form className={form} onSubmit={save}>
         <h2>{role ? roleName(role) : t("Add role")}</h2>
         <input
-          className="field"
+          className={field}
           aria-label={t("Name")}
           placeholder={t("Name")}
           autoComplete="off"
@@ -52,10 +53,11 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <ul className="steps grants">
+        <ul className={`${plates} *:grid *:grid-cols-2 *:gap-2`}>
           {grants.map((grant, at) => (
             <li key={at}>
               <select
+                className="mt-3 ml-3 w-[calc(100%-12px)] max-w-none"
                 aria-label={t("What")}
                 value={keyOfTarget(grant)}
                 onChange={(event) => {
@@ -76,6 +78,7 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
                 ))}
               </select>
               <select
+                className="mt-3 w-[calc(100%-12px)] max-w-none"
                 aria-label={t("Level")}
                 value={grant.level}
                 onChange={(event) => change(at, { ...grant, level: event.target.value as Level })}
@@ -88,7 +91,7 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
               </select>
               <button
                 type="button"
-                className="step-remove danger"
+                className={stepRemove}
                 onClick={() => setGrants((before) => before.filter((_, index) => index !== at))}
               >
                 {t("Remove")}
@@ -96,28 +99,28 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
             </li>
           ))}
         </ul>
-        <button type="button" className="push push-wide" onClick={() => setGrants((before) => [...before, FIRST])}>
+        <button type="button" className={push("plain", true)} onClick={() => setGrants((before) => [...before, FIRST])}>
           {t("Add rule")}
         </button>
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
+        <div className={ending}>
           {role ? (
             <button
               type="button"
-              className="push danger"
+              className={push("remove")}
               disabled={busy}
               onClick={() => void finish(() => ask("DELETE", `roles/${role.id}`))}
             >
               {t("Remove")}
             </button>
           ) : (
-            <button type="button" className="push" onClick={onClose}>
+            <button type="button" className={push()} onClick={onClose}>
               {t("Cancel")}
             </button>
           )}
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={push("main")} disabled={busy}>
             {t("Save")}
           </button>
         </div>

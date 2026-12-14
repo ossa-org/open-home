@@ -35,7 +35,7 @@ export function ResizeGrip({ label, size, sizes, cell, onChange }: ResizeGripPro
   return (
     <button
       type="button"
-      className="widget-resize"
+      className="absolute grid size-6 place-items-center rounded-full bg-ink text-paper after:absolute after:-inset-2 -right-1.5 -bottom-1.5 cursor-nwse-resize touch-none"
       aria-label={label}
       title={label}
       onPointerDown={(event) => {

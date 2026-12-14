@@ -10,12 +10,15 @@ import { CodeField, useCode } from "./CodeField";
 import { NewPassword } from "./NewPassword";
 import { canUsePasskeys, enterWithPasskey } from "./passkeys";
 import { prepare, solved } from "./puzzle";
+import { field, problemText, push } from "../styles";
+
+const DOOR = "grid w-[min(300px,100vw-2*var(--edge))] justify-items-center gap-3";
 
 /** The door: the first person settles in, everybody after that signs in. */
 export function Entrance({ home }: { home: StateOfHome }) {
   const [pass, setPass] = useState<string>();
   return (
-    <main className="entrance">
+    <main className="grid min-h-dvh flex-1 place-content-center justify-items-center gap-6 px-(--edge) py-6 text-center text-soft">
       {pass ? (
         <SecondStep pass={pass} onBack={() => setPass(undefined)} />
       ) : home.settled ? (
@@ -31,7 +34,7 @@ type NameFieldProps = { value: string; onChange: (name: string) => void };
 
 const NameField = ({ value, onChange }: NameFieldProps) => (
   <input
-    className="field"
+    className={field}
     name="username"
     aria-label={t("Name")}
     placeholder={t("Name")}
@@ -55,16 +58,16 @@ function SettleIn() {
   };
 
   return (
-    <form onSubmit={enter} onChange={clear}>
+    <form className={DOOR} onSubmit={enter} onChange={clear}>
       <Logo size={72} />
-      <h1>Open Home</h1>
-      <p>{t("Create the administrator account")}</p>
+      <h1 className="my-2 text-2xl text-normal">Open Home</h1>
+      <p className="text-balance">{t("Create the administrator account")}</p>
       <NameField value={name} onChange={setName} />
       <NewPassword label={t("Password")} name={name} value={password} onChange={setPassword} />
-      <button type="submit" className="push push-main push-wide" disabled={busy}>
+      <button type="submit" className={push("main", true)} disabled={busy}>
         {t("Create account")}
       </button>
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
       <LanguageSelect disabled={busy} onChange={(next) => void speak(next)} />
@@ -103,12 +106,12 @@ function SignIn({ hasPasskeys, onCode }: SignInProps) {
   };
 
   return (
-    <form onSubmit={(event) => void enter(event)} onChange={clear}>
+    <form className={DOOR} onSubmit={(event) => void enter(event)} onChange={clear}>
       <Logo size={72} />
-      <h1>Open Home</h1>
+      <h1 className="my-2 text-2xl text-normal">Open Home</h1>
       <NameField value={name} onChange={setName} />
       <input
-        className="field"
+        className={field}
         name="password"
         type="password"
         aria-label={t("Password")}
@@ -119,15 +122,15 @@ function SignIn({ hasPasskeys, onCode }: SignInProps) {
         onChange={(event) => setPassword(event.target.value)}
       />
       <Check isSolved={isSolved} disabled={busy} />
-      <button type="submit" className="push push-main push-wide" disabled={busy}>
+      <button type="submit" className={push("main", true)} disabled={busy}>
         {busy ? t("Checking") : t("Sign in")}
       </button>
       {hasPasskeys && (
-        <button type="button" className="push push-wide" disabled={busy} onClick={() => void run(enterWithPasskey)}>
+        <button type="button" className={push("plain", true)} disabled={busy} onClick={() => void run(enterWithPasskey)}>
           {t("Use a passkey")}
         </button>
       )}
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
     </form>
@@ -144,20 +147,20 @@ function SecondStep({ pass, onBack }: { pass: string; onBack: () => void }) {
   };
 
   return (
-    <form onSubmit={enter} onChange={clear}>
+    <form className={DOOR} onSubmit={enter} onChange={clear}>
       <Logo size={72} />
-      <h1>{t("Two-step sign-in")}</h1>
+      <h1 className="my-2 text-2xl text-normal">{t("Two-step sign-in")}</h1>
       <CodeField value={code} isRecovery={isRecovery} onChange={setCode} />
-      <button type="submit" className="push push-main push-wide" disabled={busy}>
+      <button type="submit" className={push("main", true)} disabled={busy}>
         {t("Sign in")}
       </button>
-      <button type="button" className="push push-wide" onClick={swap}>
+      <button type="button" className={push("plain", true)} onClick={swap}>
         {isRecovery ? t("Use the app") : t("Use a recovery code")}
       </button>
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
-      <button type="button" className="quiet" onClick={onBack}>
+      <button type="button" className="rounded-md px-4 py-2 text-soft hover:bg-hover" onClick={onBack}>
         {t("Back")}
       </button>
     </form>

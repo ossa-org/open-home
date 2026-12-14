@@ -69,7 +69,7 @@ While you edit, drag a widget to where you want it, on a phone after a short pre
   <img src="docs/images/plugin-light.jpg" alt="Open Robot inside Open Home, with the map of a home and the controls of the robot">
 </picture>
 
-A plugin can bring a page of its own. It opens from the sidebar, in your theme and your language.
+A plugin can bring a page of its own. It opens from the sidebar, in your theme, your language, and degrees Celsius or Fahrenheit.
 
 ### Decide who may use what
 
@@ -96,8 +96,11 @@ The container can be stopped at any time, also in the middle of an install or an
 | Plugin | Devices | State |
 | --- | --- | --- |
 | [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog, for x86_64, ARM and RISC-V |
+| [Open Hue](https://github.com/ossa-org/open-hue) | Philips Hue lights, through the bridge at home | Written, no release yet |
+| [Open Weather](https://github.com/ossa-org/open-weather) | The weather, the air and warnings, from providers you choose | Written, no release yet |
+| [Open MikroTik](https://github.com/ossa-org/open-mikrotik) | Traffic, ports and load of a MikroTik router | Written, no release yet |
 
-An app like this also runs on its own, without Open Home.
+Open Robot is also a desktop app that runs on its own, without Open Home.
 
 To write a plugin, start with the [SDK](https://github.com/ossa-org/open-home-sdk). To list it in the catalog, add it to [catalog.json](catalog.json) in a pull request.
 

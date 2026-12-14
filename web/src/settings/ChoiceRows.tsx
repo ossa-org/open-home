@@ -1,6 +1,7 @@
 import type { Choices, Every, Places } from "../types";
 import { EVERY } from "./words";
 import { t } from "../i18n";
+import { plate } from "../styles";
 
 type ChoiceRowsProps = {
   places: Places;
@@ -12,7 +13,7 @@ type ChoiceRowsProps = {
 /** Where a plugin keeps its data and its backups. */
 export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsProps) {
   return (
-    <div className="rows">
+    <div className={plate}>
       <label className="row">
         <span>{t("Database")}</span>
         <select

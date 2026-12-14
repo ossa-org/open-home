@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Me } from "../types";
 import { noticeFor } from "./notices";
 
-const me: Me = { id: "a", name: "Ala", admin: true, language: null, look: null, hidden: [], weak: false, guarded: true };
+const me: Me = { id: "a", name: "Ala", admin: true, language: null, look: null, degrees: null, hidden: [], weak: false, guarded: true };
 
 describe("a notice", () => {
   it("is not there when all is well", () => {

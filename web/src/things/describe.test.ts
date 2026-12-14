@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { measureIn } from "../degrees";
 import type { Property, Shown, Thing } from "../types";
 import {
   actionsOf,
@@ -7,6 +8,7 @@ import {
   labelOf,
   lightOf,
   readingOf,
+  shortReadingOf,
   rowsOf,
   statusOf,
   stepOf,
@@ -61,6 +63,18 @@ describe("words", () => {
     expect(wordsFor(3, { unit: "W" })).toBe("3 W");
     expect(wordsFor(undefined)).toBe("–");
   });
+
+  it("say a temperature in the degrees of the person", () => {
+    measureIn("fahrenheit");
+    expect(wordsFor(21.46, { unit: "°C" })).toBe("71°F");
+    expect(wordsFor(-17.9, { unit: "°C" })).toBe("0°F");
+    const properties: Thing["properties"] = { warm: { type: "number", unit: "°C" } };
+    const sensor = { id: "a", title: "A", properties, values: { warm: 21.4 } } as unknown as Thing;
+    expect(readingOf(sensor)).toBe("71°F");
+    expect(shortReadingOf(sensor)).toBe("71°");
+    measureIn("celsius");
+    expect(shortReadingOf(sensor)).toBe("21°");
+  });
 });
 
 describe("a thing", () => {
@@ -98,6 +112,19 @@ describe("a thing", () => {
   it("shows what it measures", () => {
     const sensor = { properties: { t: { type: "number", unit: "°C" } }, values: { t: 21 } };
     expect(readingOf(thing(sensor))).toBe("21°C");
+  });
+
+  it("shows the temperature before the rest, and short where there is little room", () => {
+    const properties = { humidity: { type: "number", unit: "%" }, temperature: { type: "number", unit: "°C" } };
+    const weather = thing({ properties, values: { humidity: 91, temperature: 21.4 } });
+    expect(readingOf(weather)).toBe("21.4°C");
+    expect(shortReadingOf(weather)).toBe("21°");
+    expect(shortReadingOf(thing({ properties, values: { humidity: 91 } }))).toBe("91%");
+    const speed = { properties: { speed: { type: "number", unit: "Mb/s" } }, values: { speed: 4.2 } };
+    expect(readingOf(thing(speed))).toBe("4.2 Mb/s");
+    expect(shortReadingOf(thing(speed))).toBeUndefined();
+    const share = { type: "number", unit: "%" };
+    expect(readingOf(thing({ properties: { disk: share, memory: share }, values: { disk: 26, memory: 38 } }))).toBeUndefined();
   });
 
   it("offers only what the level allows", () => {

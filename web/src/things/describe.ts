@@ -1,3 +1,4 @@
+import { read } from "../degrees";
 import { heard, locale, t } from "../i18n";
 import type { ActionSpec, Level, Property, Schema, Shown, Thing } from "../types";
 import { TONES, type Meaning, type Tone } from "./words";
@@ -107,8 +108,9 @@ export function wordsFor(value: unknown, property: Pick<Property, "unit" | "type
     return value ? t("Yes") : t("No");
   }
   if (typeof value === "number") {
-    const text = value.toLocaleString(locale(), { maximumFractionDigits: 1 });
-    const { unit } = property;
+    const [shown, unit] = read(value, property.unit);
+    const isConverted = unit !== property.unit;
+    const text = (isConverted ? Math.round(shown) + 0 : shown).toLocaleString(locale(), { maximumFractionDigits: 1 });
     return unit ? (/^[%°]/.test(unit) ? `${text}${unit}` : `${text} ${unit}`) : text;
   }
   return typeof value === "string" ? labelOf(value) : JSON.stringify(value);
@@ -188,15 +190,28 @@ export function warmthColor(kelvins: number): string {
     : `color-mix(in srgb, #cfe2ff ${Math.round((share - 0.5) * 200)}%, #fff4e2)`;
 }
 
-/** The first number of a thing that only measures. */
-export function readingOf(thing: Thing): string | undefined {
-  const found = Object.entries(thing.properties ?? {}).find(
+/** What a thing that only measures says first: the temperature, or else its only number. Which of several matters, nobody said. */
+function measured(thing: Thing): [number, Property] | undefined {
+  const found = Object.entries(thing.properties ?? {}).filter(
     ([name, property]) =>
       !property.writable &&
       property.means !== "battery" &&
       typeof thing.values?.[name] === "number",
   );
-  return found && wordsFor(thing.values?.[found[0]], found[1]);
+  const [name, property] = found.find(([, { unit }]) => unit?.startsWith("°")) ?? (found.length === 1 ? found[0] : undefined) ?? [];
+  return name && property ? [thing.values?.[name] as number, property] : undefined;
+}
+
+export function readingOf(thing: Thing): string | undefined {
+  const found = measured(thing);
+  return found && wordsFor(...found);
+}
+
+/** The reading for where there is room for three or four characters, such as 21° or 48%. */
+export function shortReadingOf(thing: Thing): string | undefined {
+  const [value, { unit = "" }] = measured(thing) ?? [0, { unit: "none" } as Property];
+  const sign = /^[%°]/.exec(unit)?.[0];
+  return sign && wordsFor(Math.round(read(value, unit)[0]) + 0, { unit: sign });
 }
 
 /** Things by their area, in the order of the alphabet, with the ones without an area last. */

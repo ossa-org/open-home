@@ -311,6 +311,7 @@ pub fn write(plugin: &PluginId, on: bool) -> Act {
 pub struct Tasks {
     shop: Arc<Shop>,
     pub crash: Mutex<HashMap<PluginId, oneshot::Sender<String>>>,
+    homes: Arc<Mutex<HashMap<PluginId, Home>>>,
 }
 
 #[async_trait]
@@ -333,10 +334,15 @@ impl Runner for Tasks {
             .expect("crash")
             .insert(launch.plugin.clone(), end);
         let plugin = launch.plugin.clone();
+        let homes = self.homes.clone();
         tokio::spawn(async move {
             let home = Home::over(far, plugin.clone(), &version)
                 .await
                 .expect("hello");
+            homes
+                .lock()
+                .expect("homes")
+                .insert(plugin.clone(), home.clone());
             let model = Model {
                 app: if plugin.as_str() == "echo" {
                     "echo"
@@ -439,6 +445,11 @@ async fn put_together(
 }
 
 impl Bench {
+    /// What a running plugin holds in its hands, to do things with that its own code would not.
+    pub fn home_of(&self, plugin: &PluginId) -> Home {
+        self.tasks.homes.lock().expect("homes")[plugin].clone()
+    }
+
     /// The same home after its container was started again.
     pub async fn restarted(self) -> Self {
         self.portal.rest().await;

@@ -19,10 +19,11 @@ import { ColumnsBar } from "./ColumnsBar";
 import { ResizeGrip } from "./ResizeGrip";
 import { useArrange } from "./useArrange";
 import { useBoards } from "./useBoards";
-import { automatic, HOME, move, offersOf, sizesOf, thingOf, titleOf } from "./widgets";
+import { automatic, groupsOf, HOME, move, offersOf, sizesOf, thingOf, titleOf } from "./widgets";
 import { WidgetFace } from "./WidgetFace";
 import { WidgetSheet } from "./WidgetSheet";
 import { t } from "../i18n";
+import { push, screen, tool, welcome } from "../styles";
 
 type Change = Pick<Board, "widgets" | "columns">;
 
@@ -147,13 +148,13 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
   const shown = open === undefined ? undefined : all.get(open);
 
   return (
-    <div className="screen">
+    <div className={screen}>
       <Bar
         title={
           editing ? (
-            <button type="button" className="bar-name" title={t("Rename")} onClick={() => setSheet("name")}>
+            <button type="button" className="relative max-w-full rounded-sm px-7 py-1 font-semibold hover:bg-hover" title={t("Rename")} onClick={() => setSheet("name")}>
               {board?.name}
-              <Pencil size={13} />
+              <Pencil size={13} className="absolute top-[calc(50%-6px)] right-2 text-soft" />
             </button>
           ) : (
             board?.name
@@ -161,7 +162,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         }
         left={
           editing && (
-            <button type="button" className="tool" aria-label={t("Add widget")} title={t("Add widget")} onClick={() => offer()}>
+            <button type="button" className={tool} aria-label={t("Add widget")} title={t("Add widget")} onClick={() => offer()}>
               <Plus size={20} />
             </button>
           )
@@ -169,26 +170,26 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         right={
           isRead &&
           (editing ? (
-            <button type="button" className="tool" aria-label={t("Done")} title={t("Done")} onClick={finish}>
+            <button type="button" className={tool} aria-label={t("Done")} title={t("Done")} onClick={finish}>
               <Check size={20} />
             </button>
           ) : (
-            <button type="button" className="tool" aria-label={t("Edit dashboard")} title={t("Edit dashboard")} onClick={() => setEditing(true)}>
+            <button type="button" className={tool} aria-label={t("Edit dashboard")} title={t("Edit dashboard")} onClick={() => setEditing(true)}>
               <Pencil size={17} />
             </button>
           ))
         }
       />
       {!editing && <NoticeBar me={me} />}
-      <main className="home" data-empty={isRead && widgets.length === 0} data-placing={editing && canPlace}>
+      <main className="grid flex-1 content-start px-[max(12px,env(safe-area-inset-left))] pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] data-[empty=true]:content-center-safe data-[placing=true]:grid-rows-[1fr_auto] data-[placing=true]:content-stretch data-[placing=true]:gap-4 data-[placing=true]:pb-[calc(16px+env(safe-area-inset-bottom))] data-[placing=true]:*:[.board]:min-h-full" data-empty={isRead && widgets.length === 0} data-placing={editing && canPlace}>
         {isRead && widgets.length === 0 && (
-          <div className="welcome">
+          <div className={welcome}>
             {all.size === 0 && !editing ? <Logo size={72} /> : <PanelsTopLeft size={56} strokeWidth={1.25} />}
             {all.size === 0 && !editing && waiting.length === 0 && !me.admin && <p>{t("Nothing shared with you yet")}</p>}
             {all.size > 0 || editing ? (
               <button
                 type="button"
-                className="push push-main"
+                className={push("main")}
                 onClick={() => {
                   setEditing(true);
                   offer();
@@ -199,12 +200,12 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
             ) : (
               <>
                 {waiting.map(({ id: plugin, name }) => (
-                  <a key={plugin} className="push push-main" {...to(`/open/${plugin}`)}>
+                  <a key={plugin} className={push("main")} {...to(`/open/${plugin}`)}>
                     {t("Set up {{name}}", { name })}
                   </a>
                 ))}
                 {me.admin && apps && waiting.length === 0 && (
-                  <a className="push push-main" {...to("/settings/plugins")}>
+                  <a className={push("main")} {...to("/settings/plugins")}>
                     {apps.length ? t("Add plugin") : t("Add first plugin")}
                   </a>
                 )}
@@ -212,11 +213,11 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
             )}
           </div>
         )}
-        <div ref={grid} className="board" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows, cell)) : undefined }}>
+        <div ref={grid} className="board relative w-full" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows, cell)) : undefined }}>
           {editing && canPlace && tops.map((_, part) => (
             <div
               key={part}
-              className="board-grid"
+              className="absolute inset-[auto_-7px_0_-6px] bg-[radial-gradient(circle_at_1px_1px,var(--text-off)_1px,transparent_1.5px)]"
               style={{
                 top: bodyOf(tops, part) * (cell + GAP) - GAP / 2,
                 height: part + 1 < tops.length ? (tops[part + 1] - bodyOf(tops, part)) * (cell + GAP) : undefined,
@@ -226,7 +227,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
           ))}
           {editing && lifted !== undefined && places.has(lifted) && (
             <div
-              className="board-gap"
+              className="absolute rounded-3xl border-[1.5px] border-dashed border-line"
               style={{
                 left: slotOf(lifted).x,
                 top: slotOf(lifted).y,
@@ -238,7 +239,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
           {width > 0 && !isRead && <BoardSkeleton width={width} />}
           {editing &&
             empty.map(({ y }) => (
-              <div key={y} className="board-gap" style={{ left: 0, top: y * (cell + GAP) + GAP / 2, width: lengthOf(columns, cell), height: cell }} />
+              <div key={y} className="absolute rounded-3xl border-[1.5px] border-dashed border-line" style={{ left: 0, top: y * (cell + GAP) + GAP / 2, width: lengthOf(columns, cell), height: cell }} />
             ))}
           {width > 0 && isRead && widgets.map((widget) => (
             <div
@@ -262,13 +263,13 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                 <>
                   <button
                     type="button"
-                    className="widget-grip"
+                    className="absolute inset-0 cursor-grab touch-manipulation rounded-3xl [-webkit-touch-callout:none] in-data-[lifted=true]:cursor-grabbing"
                     aria-label={t("Set up {{name}}. The arrow keys move it", { name: titleOf(widget, all) })}
                     {...handlers(widget.id)}
                   />
                   <button
                     type="button"
-                    className="widget-remove"
+                    className="absolute grid size-6 place-items-center rounded-full bg-ink text-paper after:absolute after:-inset-2 -top-1.5 -left-1.5 in-data-[kind=heading]:top-2 in-data-[kind=heading]:left-0"
                     aria-label={t("Remove {{name}}", { name: titleOf(widget, all) })}
                     onClick={() => take(widget.id)}
                   >
@@ -277,7 +278,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                   {widget.kind === "heading" && (
                     <button
                       type="button"
-                      className="widget-add"
+                      className="absolute grid size-6 place-items-center rounded-full bg-ink text-paper after:absolute after:-inset-2 top-2 right-0"
                       aria-label={t("Add widget to {{name}}", { name: titleOf(widget, all) })}
                       onClick={() => offer(widget.id)}
                     >
@@ -306,17 +307,28 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
       {sheet === "offers" && (
         <Dialog label={t("Add widget")} onClose={() => setSheet(undefined)}>
           <h2>{t("Add widget")}</h2>
-          <ul className="offers">
-            {offersOf(all).map((offer) => (
-              <li key={offer.key}>
-                <button type="button" onClick={() => setSheet({ widget: offer.make(), isNew: true })}>
-                  <strong>{offer.title}</strong>
-                  <span>{offer.text}</span>
-                </button>
-              </li>
+          <div className="offers grid w-full gap-5">
+            {groupsOf(offersOf(all), apps ?? []).map(([name, offers]) => (
+              <section key={name} aria-label={name}>
+                <h3 className="mb-2 text-center text-sm font-medium text-soft">{name}</h3>
+                <ul className="grid gap-2">
+                  {offers.map((offer) => (
+                    <li key={offer.key}>
+                      <button
+                        type="button"
+                        className="grid w-full justify-items-center rounded-xl bg-hover px-4 py-3 hover:bg-press"
+                        onClick={() => setSheet({ widget: offer.make(), isNew: true })}
+                      >
+                        <strong className="font-medium">{offer.title}</strong>
+                        <span className="text-sm text-soft">{offer.text}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
-          <button type="button" className="push push-wide" onClick={() => setSheet(undefined)}>
+          </div>
+          <button type="button" className={push("plain", true)} onClick={() => setSheet(undefined)}>
             {t("Cancel")}
           </button>
         </Dialog>

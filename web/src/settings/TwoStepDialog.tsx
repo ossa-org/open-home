@@ -7,6 +7,7 @@ import { useWork } from "../hooks";
 import { t } from "../i18n";
 import { PasswordCheck } from "./PasswordCheck";
 import { RecoveryCodes } from "./RecoveryCodes";
+import { ending, form, problemText, push } from "../styles";
 
 type Setup = { pass: string; secret: string; address: string };
 
@@ -45,20 +46,20 @@ function FirstCode({ setup, onDone, onClose }: FirstCodeProps) {
 
   return (
     <Dialog label={t("Two-step sign-in")} onClose={onClose}>
-      <form className="dialog-form" onSubmit={check} onChange={clear}>
+      <form className={form} onSubmit={check} onChange={clear}>
         <h2>{t("Two-step sign-in")}</h2>
         <p>{t("Scan this with an authenticator app")}</p>
         <Picture text={setup.address} />
-        <code className="secret">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
+        <code className="font-mono text-sm/normal select-all">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
         <CodeField value={code} onChange={setCode} />
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push" onClick={onClose}>
+        <div className={ending}>
+          <button type="button" className={push()} onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={push("main")} disabled={busy}>
             {t("Turn on")}
           </button>
         </div>
@@ -72,7 +73,7 @@ function Picture({ text }: { text: string }) {
   const { data, size } = encode(text, { ecc: "M", border: 3 });
   const path = data.flatMap((row, y) => row.map((isDark, x) => (isDark ? `M${x} ${y}h1v1h-1z` : ""))).join("");
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t("QR code")} shapeRendering="crispEdges">
+    <svg className="w-49 rounded-lg bg-[#ffffff] fill-[#000000]" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t("QR code")} shapeRendering="crispEdges">
       <path d={path} />
     </svg>
   );

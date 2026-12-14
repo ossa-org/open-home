@@ -1,5 +1,6 @@
 use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
+use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -94,17 +95,20 @@ impl FromRequestParts<Server> for Admin {
 }
 
 /// Lets only pages of the portal itself change something. The frame of a plugin is another site.
+/// HTTP/2 names the host in the address and not in a header.
 pub async fn same_site(request: Request, next: Next) -> Response {
     let headers = request.headers();
     let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
     let site = headers
         .get("sec-fetch-site")
         .and_then(|value| value.to_str().ok());
+    let own_host = request.uri().authority().map(Authority::as_str);
+    let own_host = own_host.or_else(|| text(header::HOST));
     let own = match (site, text(header::ORIGIN)) {
         (Some(site), _) => site == "same-origin" || site == "none",
         (None, Some(origin)) => origin
             .split_once("://")
-            .is_some_and(|(_, host)| Some(host) == text(header::HOST)),
+            .is_some_and(|(_, host)| Some(host) == own_host),
         (None, None) => true,
     };
     if own || request.method() == Method::GET || request.method() == Method::HEAD {
@@ -117,6 +121,10 @@ pub async fn same_site(request: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::middleware::from_fn;
+    use tower::ServiceExt;
 
     #[test]
     fn the_right_cookie_is_found_among_others() {
@@ -127,6 +135,28 @@ mod tests {
         assert_eq!(token(&found), Some("t"));
         let planted = headers("open-home=t; x__Host-open-home=u; __Host-open-homes=v");
         assert_eq!(token(&planted), None);
+    }
+
+    #[tokio::test]
+    async fn a_change_comes_from_the_same_host_over_both_versions_of_http() {
+        let router = Router::new()
+            .fallback(|| async {})
+            .layer(from_fn(same_site));
+        for (address, host, origin, status) in [
+            ("https://nas/x", None, "https://nas", StatusCode::OK),
+            ("https://nas/x", None, "https://evil", StatusCode::FORBIDDEN),
+            ("/x", Some("nas"), "https://nas", StatusCode::OK),
+            ("/x", Some("nas"), "https://evil", StatusCode::FORBIDDEN),
+            ("/x", None, "https://nas", StatusCode::FORBIDDEN),
+        ] {
+            let mut request = Request::post(address).header(header::ORIGIN, origin);
+            if let Some(host) = host {
+                request = request.header(header::HOST, host);
+            }
+            let request = request.body(Body::empty()).expect("request");
+            let answer = router.clone().oneshot(request).await.expect("answer");
+            assert_eq!(answer.status(), status, "{address} {host:?} {origin}");
+        }
     }
 
     #[test]

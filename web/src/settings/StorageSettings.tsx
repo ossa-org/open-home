@@ -10,6 +10,7 @@ import { FileButton } from "./FileButton";
 import { tellProblem } from "../Toasts";
 import { Group } from "./Group";
 import { t, word } from "../i18n";
+import { ending, field, form, problemText, push, tabs } from "../styles";
 
 const OWN = "open-home";
 
@@ -139,10 +140,10 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
 
   return (
     <Dialog label={shelf.add} onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void add(event)}>
+      <form className={form} onSubmit={(event) => void add(event)}>
         <h2>{shelf.add}</h2>
         {shelf.kinds.length > 1 && (
-          <div className="tabs" role="group" aria-label={t("Kind")}>
+          <div className={`${tabs} w-full`} role="group" aria-label={t("Kind")}>
             {shelf.kinds.map((one) => (
               <button key={one} type="button" aria-pressed={one === kind} onClick={() => setKind(one)}>
                 {t(KINDS[one]?.name ?? one)}
@@ -151,7 +152,7 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
           </div>
         )}
         <input
-          className="field"
+          className={field}
           aria-label={t("Name")}
           placeholder={t("Name")}
           autoComplete="off"
@@ -161,7 +162,7 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
           onChange={(event) => setName(event.target.value)}
         />
         <input
-          className="field"
+          className={field}
           aria-label={t("Address")}
           placeholder={KINDS[kind]?.example}
           autoComplete="off"
@@ -172,14 +173,14 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
           value={address}
           onChange={(event) => setAddress(event.target.value)}
         />
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push" onClick={onClose}>
+        <div className={ending}>
+          <button type="button" className={push()} onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={push("main")} disabled={busy}>
             {busy ? t("Trying") : t("Add")}
           </button>
         </div>

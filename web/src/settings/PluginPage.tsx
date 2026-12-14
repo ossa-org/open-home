@@ -16,6 +16,7 @@ import { Group } from "./Group";
 import { InstallDialog } from "./InstallDialog";
 import { backupTime, healthOf, sizeOf, timeOf } from "./words";
 import { heard, t } from "../i18n";
+import { ending, page, push, screen, welcome } from "../styles";
 
 const REFRESH_MS = 3000;
 const BACKUPS_SHOWN = 5;
@@ -61,14 +62,14 @@ export function PluginPage({ id }: { id: string }) {
 
   if (!plugin) {
     return (
-      <div className="screen">
+      <div className={screen}>
         <Bar title="" back="/settings/plugins" />
         {missing ? (
-          <main className="welcome">
+          <main className={welcome}>
             <p>{missing}</p>
           </main>
         ) : (
-          <main className="page">
+          <main className={page}>
             <Group>
               <Skeleton rows={3} />
             </Group>
@@ -93,7 +94,7 @@ export function PluginPage({ id }: { id: string }) {
   };
 
   return (
-    <div className="screen">
+    <div className={screen}>
       <Bar
         title={manifest.name}
         back="/settings/plugins"
@@ -101,7 +102,7 @@ export function PluginPage({ id }: { id: string }) {
           <input
             type="checkbox"
             role="switch"
-            className="switch"
+            className="switch -mr-0.75"
             aria-label={t("{{name}} is on", { name: manifest.name })}
             checked={plugin.enabled}
             disabled={busy}
@@ -113,7 +114,7 @@ export function PluginPage({ id }: { id: string }) {
         }
       />
       <FileDrop disabled={busy || update !== undefined} onFile={takePackage} />
-      <main className="page">
+      <main className={page}>
         <Group>
           <div className="line">
             <strong>{t("Status")}</strong>
@@ -206,7 +207,7 @@ export function PluginPage({ id }: { id: string }) {
         <Group>
           <button
             type="button"
-            className="line line-action danger"
+            className="line line-action text-danger"
             disabled={busy}
             onClick={() => setAsking("remove")}
           >
@@ -224,13 +225,13 @@ export function PluginPage({ id }: { id: string }) {
         <Dialog label={t("Backup")} onClose={() => setAsking(undefined)}>
           <h2>{backupTime(asking.name)}</h2>
           <p>{t("Restoring overwrites changed data. Newer entries stay.")}</p>
-          <div className="dialog-actions">
-            <a className="push" href={`/api/${path}/backups/${asking.name}`} download>
+          <div className={ending}>
+            <a className={push()} href={`/api/${path}/backups/${asking.name}`} download>
               {t("Download")}
             </a>
             <button
               type="button"
-              className="push push-main"
+              className={push("main")}
               onClick={() => {
                 const { name } = asking;
                 setAsking(undefined);
@@ -286,17 +287,19 @@ function Numbers({ plugin }: { plugin: Plugin }) {
   return (
     <details>
       <summary className="line">{t("Numbers")}</summary>
-      <dl className="facts">
+      <dl className="px-4 pb-2.5 text-sm *:flex *:justify-between *:gap-4 *:py-1.5 *:text-left">
         {facts.map(([name, value]) => (
           <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
+            <dt className="text-soft">{name}</dt>
+            <dd className="flex-none tabular-nums">{value}</dd>
           </div>
         ))}
       </dl>
     </details>
   );
 }
+
+const LOGGED = "data-[level=error]:*:[span]:text-signal data-[level=warn]:*:[span]:text-signal";
 
 function Lines({ path }: { path: string }) {
   const [isOpen, setOpen] = useState(false);
@@ -305,11 +308,11 @@ function Lines({ path }: { path: string }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="line">{t("Log")}</summary>
       {!lines && <Skeleton problem={problem} rows={3} />}
-      <ol className="log">
+      <ol className="max-h-80 overflow-auto overscroll-contain px-4 pb-2.5 text-sm *:flex *:justify-between *:gap-4 *:py-1.5 *:text-left">
         {lines?.toReversed().map((line, at) => (
-          <li key={`${line.at}${at}`} data-level={line.level.toLowerCase()}>
-            <span>{line.text}</span>
-            <time dateTime={line.at}>{timeOf(line.at)}</time>
+          <li className={LOGGED} key={`${line.at}${at}`} data-level={line.level.toLowerCase()}>
+            <span className="wrap-anywhere">{line.text}</span>
+            <time className="flex-none text-soft tabular-nums" dateTime={line.at}>{timeOf(line.at)}</time>
           </li>
         ))}
       </ol>
@@ -324,14 +327,14 @@ function Spans({ path }: { path: string }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="line">{t("Requests")}</summary>
       {!spans && <Skeleton problem={problem} rows={3} />}
-      <ol className="log">
+      <ol className="max-h-80 overflow-auto overscroll-contain px-4 pb-2.5 text-sm *:flex *:justify-between *:gap-4 *:py-1.5 *:text-left">
         {spans?.map((span, at) => (
-          <li key={`${span.trace}${span.hop}${at}`} data-level={span.outcome === "done" ? "info" : "warn"}>
-            <span>
+          <li className={LOGGED} key={`${span.trace}${span.hop}${at}`} data-level={span.outcome === "done" ? "info" : "warn"}>
+            <span className="wrap-anywhere">
               {span.by}: {span.thing}, {labelOf(span.what)}. {labelOf(span.outcome)}, {wordsFor(span.millis, { unit: "ms" })}
               {span.hop > 0 && `, ${span.hop + 1} / ${span.trace.slice(0, 6)}`}
             </span>
-            <time dateTime={span.at}>{timeOf(span.at)}</time>
+            <time className="flex-none text-soft tabular-nums" dateTime={span.at}>{timeOf(span.at)}</time>
           </li>
         ))}
       </ol>

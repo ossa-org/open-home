@@ -6,9 +6,9 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router, middleware};
 use open_home_app::{
     AppLink, AuditEntry, BackupFile, Board, Certificate, CertificateView, Challenge, Choices,
-    CodeSetup, Entry, Key, LogEntry, Look, NewPerson, Notice, Offer, PasskeyQuestion, Payload,
-    Place, PluginView, Protection, PublicKeyCredential, RegisterPublicKeyCredential, Role, Shown,
-    SignedIn, Span, Unpacked,
+    CodeSetup, Degrees, Entry, Key, LogEntry, Look, NewPerson, Notice, Offer, PasskeyQuestion,
+    Payload, Place, PluginView, Protection, PublicKeyCredential, RegisterPublicKeyCredential, Role,
+    Shown, SignedIn, Span, Unpacked,
 };
 use open_home_protocol::{Access, Act, Failure, FailureCode, Manifest, PluginId};
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,7 @@ pub fn routes(server: Server) -> Router {
         .route("/api/password", put(change_password))
         .route("/api/language", put(change_language))
         .route("/api/look", put(change_look))
+        .route("/api/degrees", put(change_degrees))
         .route("/api/apps", get(apps))
         .route("/api/things", get(things))
         .route("/api/changes", get(changes::follow))
@@ -125,6 +126,7 @@ struct Me {
     admin: bool,
     language: Option<String>,
     look: Option<Look>,
+    degrees: Option<Degrees>,
     hidden: Vec<Notice>,
     weak: bool,
     guarded: bool,
@@ -153,6 +155,7 @@ async fn state(
             name: who.principal.name,
             language: who.language,
             look: who.look,
+            degrees: who.degrees,
             hidden: who.hidden,
             weak: who.weak,
             guarded: who.guarded,
@@ -422,6 +425,21 @@ async fn change_language(
 ) -> Answer<StatusCode> {
     let people = &server.portal.people;
     people.change_language(&who.id, new.language).await?;
+    Ok(DONE)
+}
+
+#[derive(Deserialize)]
+struct NewDegrees {
+    degrees: Degrees,
+}
+
+async fn change_degrees(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(new): Json<NewDegrees>,
+) -> Answer<StatusCode> {
+    let people = &server.portal.people;
+    people.change_degrees(&who.id, new.degrees).await?;
     Ok(DONE)
 }
 

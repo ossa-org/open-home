@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use open_home_documents::Archive;
 use open_home_protocol::{
-    Access, Act, Action, FailureCode, Grant, Level, PluginId, Target, ThingRef, Trace,
+    Access, Act, Action, ActionSpec, FailureCode, Grant, Kind, Level, PluginId, Property, Target,
+    Thing, ThingRef, Trace,
 };
 use serde_json::json;
 use tokio::time::sleep;
@@ -113,6 +114,94 @@ async fn a_value_has_to_fit_and_a_secret_stays_inside() {
         .look(&admin.principal.access, &lamp(&lamps));
     let values = &shown.expect("lamp").thing.values;
     assert!(values.contains_key("on") && !values.contains_key("key"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_action_has_to_exist_and_to_be_possible() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let lamps = bench.install("lamps@1").await;
+    is_on(&bench, &admin, &lamps).await;
+    let home = bench.home_of(&lamps);
+    let sensor = Thing::new("sensor", "Sensor")
+        .property("warm", Property::on_off(), false)
+        .action("test", ActionSpec::new("Test").ready(false));
+    home.put(&sensor).await.expect("put");
+    sleep(Duration::from_millis(10)).await;
+    let act = async |act: Act| {
+        let act = act.at(lamps.clone());
+        let done = bench.portal.hub.act(&admin.principal, act).await;
+        done.expect_err("refused").code
+    };
+    let on = json!(true);
+    for (tried, code) in [
+        (Act::write("sensor", "warm", true), FailureCode::Invalid),
+        (Act::write("sensor", "cold", true), FailureCode::NotFound),
+        (
+            Act::call("sensor", "test", json!(null)),
+            FailureCode::Unavailable,
+        ),
+        (Act::call("sensor", "fly", on), FailureCode::NotFound),
+        (Act::write("nothing", "on", true), FailureCode::NotFound),
+    ] {
+        assert_eq!(act(tried.clone()).await, code, "{tried:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plugin_gets_nothing_that_its_manifest_does_not_name() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let lamps = bench.install("lamps@1").await;
+    let echo = bench.install("echo@1").await;
+    is_on(&bench, &admin, &lamps).await;
+    let home = bench.home_of(&lamps);
+    let watch = home.watch(Kind::LIGHT).await;
+    assert_eq!(watch.expect_err("refused").code, FailureCode::Refused);
+
+    let theirs = bench.home_of(&echo);
+    let bell = Thing::new("bell", "Bell").property("on", Property::on_off().writable(), false);
+    theirs.put(&bell).await.expect("put");
+    sleep(Duration::from_millis(10)).await;
+    let ring = home
+        .act(Act::write("bell", "on", true).at(echo), None)
+        .await;
+    assert_eq!(ring.expect_err("refused").code, FailureCode::NotFound);
+
+    home.measure("secret", 1.0).await.expect("sent");
+    home.set("lamp", [("made up".to_owned(), json!(1))].into())
+        .await
+        .expect("sent");
+    home.set("nothing", [("on".to_owned(), json!(true))].into())
+        .await
+        .expect("sent");
+    assert_eq!(is_on(&bench, &admin, &lamps).await, json!(false));
+    let shown = bench
+        .portal
+        .hub
+        .look(&admin.principal.access, &lamp(&lamps));
+    assert!(!shown.expect("lamp").thing.values.contains_key("made up"));
+    let view = bench.portal.plugin(&lamps).expect("plugin");
+    assert!(!view.numbers.own.contains_key("secret"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_plugin_cannot_flood_the_home_and_takes_its_things_back() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let lamps = bench.install("lamps@1").await;
+    is_on(&bench, &admin, &lamps).await;
+    let home = bench.home_of(&lamps);
+    for number in 0..2_100 {
+        let thing = Thing::new(format!("thing-{number}"), "Thing");
+        home.put(&thing).await.expect("sent");
+    }
+    sleep(Duration::from_millis(50)).await;
+    let count = || bench.portal.hub.visible(&admin.principal.access).len();
+    assert_eq!(count(), 2_000);
+    home.remove("lamp").await.expect("sent");
+    sleep(Duration::from_millis(10)).await;
+    assert_eq!(count(), 1_999);
 }
 
 #[tokio::test(start_paused = true)]

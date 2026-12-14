@@ -147,6 +147,8 @@ export OPEN_HOME_ADDRESS="\${OPEN_HOME_ADDRESS:-0.0.0.0:8443}"
 export OPEN_HOME_DATA="$DATA"
 export OPEN_HOME_SOCKETS=/run/open-home
 export OPEN_HOME_WEB="$PROGRAM/web"
+export MALLOC_ARENA_MAX=2
+export MALLOC_TRIM_THRESHOLD_=131072
 case "\${1:-menu}" in
     serve) exec "$PROGRAM/bin/open-home" ;;
     recover) exec "$PROGRAM/bin/open-home" "\$@" ;;

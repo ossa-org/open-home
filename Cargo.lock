@@ -1294,6 +1294,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "h2"
+version = "0.4.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b634322c4924093fe6a6e05ecbe5717cd3c6014934455f4ae8e5cf14ba3264a8"
+dependencies = [
+ "atomic-waker",
+ "bytes",
+ "fnv",
+ "futures-core",
+ "futures-sink",
+ "http",
+ "indexmap 2.15.0",
+ "slab",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "half"
 version = "2.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1446,7 +1465,9 @@ checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "h2",
  "http",
  "http-body",
  "httparse",
@@ -2102,7 +2123,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "open-home-app"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "altcha",
  "argon2 0.6.0",
@@ -2115,6 +2136,7 @@ dependencies = [
  "open-home-documents",
  "open-home-plugin",
  "open-home-protocol",
+ "p256",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -2147,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "open-home-infrastructure"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2205,14 +2227,16 @@ dependencies = [
 
 [[package]]
 name = "open-home-server"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "altcha",
  "async-stream",
  "async-trait",
  "axum",
+ "data-encoding",
  "flate2",
  "futures-util",
+ "hmac 0.13.0",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -2226,6 +2250,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha1",
  "tar",
  "tempfile",
  "tokio",
@@ -3744,6 +3769,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "libc",
  "pin-project-lite",
  "tokio",
 ]

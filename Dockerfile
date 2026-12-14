@@ -59,7 +59,9 @@ ENV OPEN_HOME_ADDRESS=0.0.0.0:8443 \
     OPEN_HOME_DATA=/data \
     OPEN_HOME_BACKUPS=/backups \
     OPEN_HOME_SOCKETS=/run/open-home \
-    OPEN_HOME_WEB=/usr/share/open-home
+    OPEN_HOME_WEB=/usr/share/open-home \
+    MALLOC_ARENA_MAX=2 \
+    MALLOC_TRIM_THRESHOLD_=131072
 VOLUME ["/data", "/backups"]
 EXPOSE 8443
 ENTRYPOINT ["tini", "--", "open-home"]

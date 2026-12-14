@@ -26,7 +26,11 @@ export function PluginIcon({ plugin }: { plugin: string }) {
     retryDelay: RETRY_MS,
   });
   return isThere ? (
-    <span className="plugin-icon" style={{ maskImage: `url("${address}")` }} aria-hidden="true" />
+    <span
+      className="size-4.5 flex-none bg-current mask-contain mask-center mask-no-repeat"
+      style={{ maskImage: `url("${address}")` }}
+      aria-hidden="true"
+    />
   ) : (
     <Puzzle size={18} />
   );

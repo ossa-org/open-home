@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { keyOf } from "../things/store";
-import type { Shown, Thing, Widget } from "../types";
+import type { AppLink, Shown, Thing, Widget } from "../types";
 import {
   automatic,
   doablesOf,
   HOME,
   move,
   obstacleOf,
+  groupsOf,
   offersOf,
   pathOf,
   stepFor,
@@ -90,6 +91,27 @@ describe("a board", () => {
   it("offers the widgets of plugins, and the ones that fit what there is", () => {
     expect(offersOf(home(robot, lamp)).map(({ title }) => title)).toEqual(["Map", "Component", "Button", "Value", "Group"]);
     expect(offersOf(home()).map(({ title }) => title)).toEqual(["Group"]);
+  });
+
+  it("says which plugin a widget is from, as two can call theirs the same", () => {
+    const cloud: Shown = { plugin: "weather", level: "view", thing: { ...robot.thing, id: "cloud" } };
+    const apps = [{ id: "weather", name: "Open Weather" }] as AppLink[];
+    const groups = groupsOf(offersOf(home(robot, cloud, lamp)), apps).map(([name, offers]) => [name, offers.map(({ title }) => title)]);
+    expect(groups).toEqual([
+      [robot.plugin, ["Map"]],
+      ["Open Weather", ["Map"]],
+      ["Open Home", ["Component", "Button", "Value", "Group"]],
+    ]);
+  });
+
+  it("offers a widget once, however many things have it", () => {
+    const other = shown("other", { widgets: robot.thing.widgets });
+    const foreign = { ...other, plugin: "q" };
+    const maps = offersOf(home(robot, other, foreign)).filter(({ title }) => title === "Map");
+    expect(maps.map((offer) => offer.make().thing)).toEqual([
+      { plugin: "p", thing: "robot" },
+      { plugin: "q", thing: "other" },
+    ]);
   });
 
   it("tells a page of a plugin what was chosen", () => {

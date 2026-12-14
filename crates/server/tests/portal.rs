@@ -11,6 +11,7 @@ use axum::http::{Request, Response, StatusCode, header};
 use axum::routing::get;
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::BodyExt;
 use open_home_app::{Place, Portal};
 use open_home_plugin::documents::{Documents, Model};
@@ -18,6 +19,7 @@ use open_home_plugin::protocol::{Act, Action, Failure, Kind, Level, Property, Th
 use open_home_plugin::{App, BusDocuments, Home, Settings, view::Person};
 use open_home_server::{Config, open, router};
 use serde_json::{Value, json};
+use sha1::Sha1;
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -70,6 +72,23 @@ async fn a_language_follows_the_person() {
     assert_eq!(change("pt-BR").await, StatusCode::NO_CONTENT);
     assert_eq!(change("<b>").await, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(spoken().await, "pt-BR");
+}
+
+#[tokio::test]
+async fn the_unit_of_temperature_follows_the_person() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let used = async || bench.get(&admin, "/api/state").await.json()["me"]["degrees"].clone();
+    assert!(used().await.is_null());
+    for (degrees, expected) in [
+        ("fahrenheit", StatusCode::NO_CONTENT),
+        ("kelvin", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        let new = json!({ "degrees": degrees });
+        let answer = bench.ask(&admin, "PUT", "/api/degrees", new).await;
+        assert_eq!(answer.status, expected);
+    }
+    assert_eq!(used().await, "fahrenheit");
 }
 
 #[tokio::test]
@@ -237,6 +256,18 @@ fn package() -> Vec<u8> {
     }
     let gzip = builder.into_inner().expect("tar");
     gzip.finish().expect("gzip")
+}
+
+/// The code that an authenticator app shows now.
+fn code_of(secret: &str) -> String {
+    let secret = data_encoding::BASE32_NOPAD.decode(secret.as_bytes());
+    let since = std::time::UNIX_EPOCH.elapsed().expect("time").as_secs();
+    let mac = Hmac::<Sha1>::new_from_slice(&secret.expect("secret")).expect("key");
+    let mac = mac.chain_update((since / 30).to_be_bytes()).finalize();
+    let mac = mac.into_bytes();
+    let at = usize::from(mac[19] & 0x0f);
+    let part = u32::from_be_bytes(mac[at..at + 4].try_into().expect("part"));
+    format!("{:06}", (part & 0x7fff_ffff) % 1_000_000)
 }
 
 struct Bench {
@@ -643,4 +674,243 @@ async fn a_dashboard_is_kept_for_the_one_who_made_it() {
     assert_eq!(kept[0]["widgets"][0]["config"]["title"], "Off");
     let status = bench.get("", "/api/boards").await.status;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_second_step_is_turned_on_asked_for_and_turned_off() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let sure = json!({ "password": PASSWORD });
+    let setup = bench
+        .ask(&admin, "POST", "/api/protection/codes", sure.clone())
+        .await;
+    let setup = setup.json();
+    let secret = setup["secret"].as_str().expect("secret");
+    let wrong = json!({ "pass": setup["pass"], "code": "000" });
+    let refused = bench.ask(&admin, "PUT", "/api/protection/codes", wrong);
+    assert_eq!(refused.await.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let right = json!({ "pass": setup["pass"], "code": code_of(secret) });
+    let codes = bench
+        .ask(&admin, "PUT", "/api/protection/codes", right)
+        .await;
+    assert_eq!(codes.status, StatusCode::OK, "{codes:?}");
+    let renewed = bench
+        .ask(&admin, "POST", "/api/protection/recovery", sure.clone())
+        .await
+        .json();
+    let recovery = renewed[0].clone();
+
+    let who = json!({ "name": "Ala", "password": PASSWORD });
+    let halfway = bench.sign_in(who).await;
+    assert_eq!((halfway.status, &*halfway.cookie), (StatusCode::OK, ""));
+    let pass = halfway.json()["pass"].clone();
+    let give = async |code: &Value| {
+        let given = json!({ "pass": pass, "code": code });
+        bench.ask("", "POST", "/api/session/code", given).await
+    };
+    let old = give(&codes.json()[0]).await;
+    assert_eq!(old.status, StatusCode::FORBIDDEN, "codes from before");
+    let entered = give(&recovery).await;
+    assert_eq!(entered.status, StatusCode::NO_CONTENT);
+    let protection = bench.get(&entered.cookie, "/api/protection").await.json();
+    assert_eq!(protection["asksForCode"], true);
+    assert_eq!(protection["codesLeft"], 9);
+    assert_eq!(protection["otherSessions"], 1);
+
+    let others = "/api/session/others";
+    let out = bench.ask(&entered.cookie, "DELETE", others, Value::Null);
+    assert_eq!(out.await.status, StatusCode::NO_CONTENT);
+    let status = bench.get(&admin, "/api/things").await.status;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let off = bench.ask(&entered.cookie, "DELETE", "/api/protection/codes", sure);
+    assert_eq!(off.await.status, StatusCode::NO_CONTENT);
+    let protection = bench.get(&entered.cookie, "/api/protection").await.json();
+    assert_eq!(protection["asksForCode"], false);
+}
+
+#[tokio::test]
+async fn a_passkey_is_asked_for_only_at_a_safe_address() {
+    let bench = bench().await;
+    bench.admin().await;
+    for (origin, host, status) in [
+        ("https://home.example", "home.example", StatusCode::OK),
+        (
+            "https://192.168.1.2",
+            "192.168.1.2",
+            StatusCode::UNPROCESSABLE_ENTITY,
+        ),
+    ] {
+        let request = Request::post("/api/session/passkey")
+            .header(header::ORIGIN, origin)
+            .header(header::HOST, host)
+            .body(Body::empty());
+        let asked = bench.send(request.expect("request")).await;
+        assert_eq!(asked.status, status, "{origin}");
+    }
+}
+
+#[tokio::test]
+async fn people_and_roles_are_kept_by_an_administrator() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let ola = bench.person(&admin, "Ola", json!([])).await;
+    let people = bench.get(&admin, "/api/people").await.json();
+    let names: Vec<_> = people.as_array().expect("people").iter().collect();
+    assert_eq!(
+        (&names[0]["name"], &names[1]["name"]),
+        (&json!("Ala"), &json!("Ola"))
+    );
+    let path = format!("/api/people/{}", names[1]["id"].as_str().expect("id"));
+    let roles = bench.get(&admin, "/api/roles").await.json();
+    assert_eq!(roles[0]["id"], "administrator");
+    let role = names[1]["role"].as_str().expect("role").to_owned();
+    let role_path = format!("/api/roles/{role}");
+    let put = async |path: &str, body: Value| bench.ask(&admin, "PUT", path, body).await.status;
+    let remove = async |path: &str| bench.ask(&admin, "DELETE", path, Value::Null).await.status;
+
+    let renamed =
+        json!({ "name": "Guests", "grants": [{ "on": "area", "area": "Hall", "level": "view" }] });
+    assert_eq!(put(&role_path, renamed).await, StatusCode::NO_CONTENT);
+    let everything =
+        json!({ "name": "Guests", "grants": [{ "on": "everything", "level": "manage" }] });
+    assert!(put(&role_path, everything).await.is_client_error());
+    assert_eq!(
+        remove(&role_path).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "in use"
+    );
+
+    let up = json!({ "role": "administrator" });
+    assert_eq!(
+        put(&format!("{path}/role"), up).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(bench.get(&ola, "/api/people").await.status, StatusCode::OK);
+    assert_eq!(remove(&role_path).await, StatusCode::NO_CONTENT);
+
+    let new = json!({ "password": "another long horse" });
+    assert_eq!(
+        put(&format!("{path}/password"), new).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        bench.get(&ola, "/api/things").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(remove(&path).await, StatusCode::NO_CONTENT);
+    assert_eq!(remove(&path).await, StatusCode::NOT_FOUND);
+
+    let change = json!({ "current": PASSWORD, "password": "a brand new horse" });
+    assert_eq!(
+        put("/api/password", change.clone()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        put("/api/password", change).await,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let audit = bench.get(&admin, "/api/audit").await.text();
+    for what in [
+        "change role",
+        "remove role",
+        "set password",
+        "remove person",
+        "change password",
+    ] {
+        assert!(audit.contains(what), "{what}: {audit}");
+    }
+    assert!(!audit.contains("horse"), "a password is in the record");
+}
+
+#[tokio::test]
+async fn places_are_tried_before_they_are_kept_and_the_home_travels() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let ask =
+        async |method: &str, path: &str, body: Value| bench.ask(&admin, method, path, body).await;
+    let place = |kind: &str, name: &str| {
+        let address = bench.directory.path().join(name);
+        json!({ "name": "Other", "kind": kind, "address": address })
+    };
+    for (path, kind, name, shelf) in [
+        ("/api/databases", "sqlite", "other.sqlite3", "databases"),
+        ("/api/backup-places", "folder", "other", "backupPlaces"),
+    ] {
+        let wrong = ask("POST", path, place("carrier pigeon", name)).await;
+        assert!(wrong.status.is_client_error(), "{wrong:?}");
+        let added = ask("POST", path, place(kind, name)).await;
+        assert_eq!(added.status, StatusCode::OK, "{added:?}");
+        let places = bench.get(&admin, "/api/places").await;
+        let text = places.text();
+        let all = &places.json()[shelf];
+        assert_eq!(all.as_array().map(Vec::len), Some(2), "{text}");
+        let id = added.json()["id"].as_str().expect("id").to_owned();
+        let gone = ask("DELETE", &format!("{path}/{id}"), Value::Null).await;
+        assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    }
+
+    bench.person(&admin, "Ola", json!([])).await;
+    let archive = bench.get(&admin, "/api/archive").await.body;
+    let people = bench.get(&admin, "/api/people").await.json();
+    let ola = people[1]["id"].as_str().expect("id");
+    ask("DELETE", &format!("/api/people/{ola}"), Value::Null).await;
+    let garbage = bench
+        .upload(&admin, "/api/archive", b"garbage".to_vec())
+        .await;
+    assert!(!garbage.status.is_success());
+    let brought = bench.upload(&admin, "/api/archive", archive).await;
+    assert_eq!(brought.status, StatusCode::NO_CONTENT);
+    assert_eq!(bench.get(&admin, "/api/people").await.json(), people);
+}
+
+#[tokio::test]
+async fn a_plugin_is_switched_off_and_looked_into() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    bench.switch(&admin, true).await;
+    let spans = bench.get(&admin, "/api/plugins/lamps/spans").await.json();
+    assert!(!spans.as_array().expect("spans").is_empty());
+    bench
+        .ask(&admin, "POST", "/api/plugins/lamps/backups", Value::Null)
+        .await;
+    let backups = bench.get(&admin, "/api/plugins/lamps/backups").await.json();
+    let name = backups[0]["name"].as_str().expect("name");
+    let path = format!("/api/plugins/lamps/backups/{name}");
+    let kept = bench.get(&admin, &path).await;
+    assert_eq!(kept.status, StatusCode::OK);
+    assert!(!kept.body.is_empty());
+
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        let path = "/api/plugins/lamps/switch";
+        bench.ask(&admin, "PUT", path, to).await.status
+    };
+    assert_eq!(switch(false).await, StatusCode::NO_CONTENT);
+    assert!(!bench.switch(&admin, true).await.is_success());
+    assert_eq!(switch(true).await, StatusCode::NO_CONTENT);
+
+    let update = bench.ask(&admin, "POST", "/api/plugins/lamps/update", Value::Null);
+    let update = update.await;
+    assert!(!update.status.is_server_error(), "{update:?}");
+    let catalog = bench.get(&admin, "/api/catalog").await;
+    assert_eq!(catalog.json(), json!([]), "nobody answers there");
+    let source = json!({ "source": "http://127.0.0.1:1/" });
+    let refused = bench.ask(&admin, "POST", "/api/packages", source).await;
+    assert!(!refused.status.is_success());
+    let missing = bench.get(&admin, "/api/plugins/other").await.status;
+    assert_eq!(missing, StatusCode::NOT_FOUND);
+    assert_eq!(
+        bench.get(&admin, "/api/nothing").await.status,
+        StatusCode::NOT_FOUND
+    );
+
+    let boards =
+        async |method: &str, body: Value| bench.ask(&admin, method, "/api/boards/home", body).await;
+    let board = json!({ "id": "home", "name": "Home", "widgets": [] });
+    assert_eq!(boards("PUT", board).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        boards("DELETE", Value::Null).await.status,
+        StatusCode::NO_CONTENT
+    );
 }

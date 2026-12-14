@@ -7,6 +7,7 @@ export default mergeConfig(
   defineConfig({
     test: {
       environment: "happy-dom",
+      include: ["src/**/*.test.{ts,tsx}"],
       setupFiles: ["src/testing/setup.ts"],
       restoreMocks: true,
       coverage: {
@@ -15,9 +16,9 @@ export default mergeConfig(
         exclude: ["src/**/*.test.{ts,tsx}", "src/testing/**", "src/**/*.d.ts"],
         reporter: ["text", "html", "lcov"],
         thresholds: {
-          lines: 28,
-          functions: 23,
-          branches: 21,
+          lines: 92,
+          functions: 89,
+          branches: 79,
           "src/PluginIcon.tsx": { lines: 100, functions: 100, branches: 100 },
         },
       },

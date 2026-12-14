@@ -9,6 +9,7 @@ import { everyOf } from "./grants";
 import { install } from "./install";
 import { LEVEL } from "./words";
 import { t } from "../i18n";
+import { ending, plate, problemText, push } from "../styles";
 
 const FIRST: Choices = {
   database: "open-home",
@@ -40,12 +41,12 @@ export function InstallDialog({ found, onClose }: { found: Found; onClose: () =>
         (places ? (
           <ChoiceRows places={places} choices={choices} onChange={setChoices} disabled={busy} />
         ) : (
-          <div className="rows">
+          <div className={plate}>
             <Skeleton problem={missing} rows={4} />
           </div>
         ))}
       {manifest.uses.length > 0 && (
-        <div className="rows">
+        <div className={plate}>
           {manifest.uses.map(({ is, level }) => (
             <div key={is} className="row">
               <span>{everyOf(is)}</span>
@@ -55,14 +56,14 @@ export function InstallDialog({ found, onClose }: { found: Found; onClose: () =>
         </div>
       )}
       <p>{t("Plugins run on this machine and can reach your network.")}</p>
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
-      <div className="dialog-actions">
-        <button type="button" className="push" disabled={busy} onClick={onClose}>
+      <div className={ending}>
+        <button type="button" className={push()} disabled={busy} onClick={onClose}>
           {t("Cancel")}
         </button>
-        <button type="button" className="push push-main" disabled={busy} onClick={() => void start()}>
+        <button type="button" className={push("main")} disabled={busy} onClick={() => void start()}>
           {busy ? (installed ? t("Updating") : t("Installing")) : installed ? t("Update") : t("Install")}
         </button>
       </div>

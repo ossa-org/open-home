@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { t } from "./i18n";
+import { ending, problemText, push } from "./styles";
 
 type DialogProps = { label: string; onClose: () => void; children: ReactNode };
 
@@ -16,7 +17,7 @@ export function Dialog({ label, onClose, children }: DialogProps) {
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className="max-h-[min(720px,100dvh-24px)] w-[min(380px,100vw-24px)] rounded-4xl border-[0.5px] border-line bg-paper p-0 text-inherit shadow-[0_18px_50px_rgb(0_0_0/0.3)] backdrop:bg-[rgb(0_0_0/0.3)]"
       aria-label={label}
       onCancel={(event) => {
         event.preventDefault();
@@ -28,7 +29,7 @@ export function Dialog({ label, onClose, children }: DialogProps) {
         }
       }}
     >
-      <div className="dialog-body">{children}</div>
+      <div className="grid justify-items-center gap-3 p-6 text-center">{children}</div>
     </dialog>
   );
 }
@@ -50,14 +51,14 @@ export function Confirm({ title, text, action, isDanger, busy, problem, onConfir
     <Dialog label={title} onClose={onClose}>
       <h2>{title}</h2>
       <p>{text}</p>
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
-      <div className="dialog-actions">
-        <button type="button" className="push" onClick={onClose}>
+      <div className={ending}>
+        <button type="button" className={push()} onClick={onClose}>
           {t("Cancel")}
         </button>
-        <button type="button" className={isDanger ? "push push-danger" : "push push-main"} disabled={busy} onClick={onConfirm}>
+        <button type="button" className={isDanger ? push("danger") : push("main")} disabled={busy} onClick={onConfirm}>
           {action}
         </button>
       </div>

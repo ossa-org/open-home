@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { t } from "./i18n";
+import { push, welcome } from "./styles";
 
 /** Replaces a broken screen with a way back. */
 export class Crash extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -14,9 +15,9 @@ export class Crash extends Component<{ children: ReactNode }, { failed: boolean 
       return this.props.children;
     }
     return (
-      <main className="welcome welcome-full">
+      <main className={`${welcome} min-h-dvh`}>
         <p>{t("Something went wrong")}</p>
-        <button type="button" className="push push-main" onClick={() => window.location.assign("/")}>
+        <button type="button" className={push("main")} onClick={() => window.location.assign("/")}>
           {t("Reload")}
         </button>
       </main>

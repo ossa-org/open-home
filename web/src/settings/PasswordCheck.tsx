@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Dialog } from "../Dialog";
 import { useWork } from "../hooks";
 import { t } from "../i18n";
+import { ending, field, form, problemText, push } from "../styles";
 
 type PasswordCheckProps = {
   title: string;
@@ -25,12 +26,12 @@ export function PasswordCheck({ title, text, action, isDanger, name, onCheck, on
 
   return (
     <Dialog label={title} onClose={onClose}>
-      <form className="dialog-form" onSubmit={check} onChange={clear}>
+      <form className={form} onSubmit={check} onChange={clear}>
         <h2>{title}</h2>
         {text && <p>{text}</p>}
         <input type="text" className="file" name="username" autoComplete="username" defaultValue={name} tabIndex={-1} aria-hidden="true" />
         <input
-          className="field"
+          className={field}
           type="password"
           aria-label={t("Current password")}
           placeholder={t("Current password")}
@@ -40,14 +41,14 @@ export function PasswordCheck({ title, text, action, isDanger, name, onCheck, on
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
-        <p className="problem" role="alert">
+        <p className={problemText} role="alert">
           {problem}
         </p>
-        <div className="dialog-actions">
-          <button type="button" className="push" onClick={onClose}>
+        <div className={ending}>
+          <button type="button" className={push()} onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className={isDanger ? "push push-danger" : "push push-main"} disabled={busy}>
+          <button type="submit" className={isDanger ? push("danger") : push("main")} disabled={busy}>
             {action}
           </button>
         </div>

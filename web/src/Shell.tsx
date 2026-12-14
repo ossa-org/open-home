@@ -47,7 +47,7 @@ export function Shell({ me, route, children }: ShellProps) {
 
   return (
     <SidebarProvider value={sidebar}>
-      <div className="shell" data-sidebar={isPhone ? "over" : isOpen ? "expanded" : "collapsed"}>
+      <div className="flex min-h-dvh" data-sidebar={isPhone ? "over" : isOpen ? "expanded" : "collapsed"}>
         {isPhone ? (
           isOpen && (
             <dialog
@@ -244,7 +244,7 @@ function SidebarLink({ path, name, icon, isIcons, isCurrent, tone, onGo }: Sideb
       <span className="sidebar-name">{name}</span>
       {tone && <span className="status sidebar-tone" data-tone={tone} />}
       {isIcons && tip !== undefined && (
-        <span className="tip" role="tooltip" style={{ top: tip }}>
+        <span className="pointer-events-none fixed left-15 z-10 -translate-y-1/2 rounded-sm bg-ink px-2.5 py-1.25 text-xs font-normal text-paper" role="tooltip" style={{ top: tip }}>
           {name}
         </span>
       )}

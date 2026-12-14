@@ -13,7 +13,9 @@ use crate::passes::Passes;
 use crate::puzzle::Puzzles;
 use crate::shelf::Shelf;
 use crate::strength::{is_weak, strong};
-use crate::{Look, Notice, Outcome, Person, Principal, Role, Secrets, invalid, missing, now};
+use crate::{
+    Degrees, Look, Notice, Outcome, Person, Principal, Role, Secrets, invalid, missing, now,
+};
 
 const SESSION_SECONDS: i64 = 30 * 24 * 60 * 60;
 const NAME_CHARS: usize = 40;
@@ -66,6 +68,7 @@ pub struct SignedIn {
     pub id: String,
     pub language: Option<String>,
     pub look: Option<Look>,
+    pub degrees: Option<Degrees>,
     pub hidden: Vec<Notice>,
     pub weak: bool,
     pub guarded: bool,
@@ -315,6 +318,7 @@ impl People {
             id: person.id.clone(),
             language: person.language.clone(),
             look: person.look.clone(),
+            degrees: person.degrees,
             hidden: person.hidden.clone(),
             weak: kept.weak,
             guarded: self.guard(&person.id).asks_for_code(),
@@ -355,6 +359,16 @@ impl People {
         let _turn = self.changing.lock().await;
         let person = Person {
             language: Some(language_of(language)?),
+            ..Person::clone(&*self.person(id)?)
+        };
+        self.people.put(id, person).await
+    }
+
+    /// Keeps what the person reads temperatures in.
+    pub async fn change_degrees(&self, id: &str, degrees: Degrees) -> Outcome<()> {
+        let _turn = self.changing.lock().await;
+        let person = Person {
+            degrees: Some(degrees),
             ..Person::clone(&*self.person(id)?)
         };
         self.people.put(id, person).await
@@ -508,6 +522,7 @@ impl People {
             role: new.role,
             language,
             look: None,
+            degrees: None,
             hidden: Vec::new(),
         };
         let id = person.id.clone();

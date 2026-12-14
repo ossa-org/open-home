@@ -3,6 +3,7 @@ import { useEffect, useReducer } from "react";
 import { get } from "./api";
 import { BoardScreen } from "./boards/BoardScreen";
 import { HOME } from "./boards/widgets";
+import { measureIn, useDegrees } from "./degrees";
 import { Entrance } from "./door/Entrance";
 import { onLanguage, speak, t } from "./i18n";
 import { wear } from "./look";
@@ -13,6 +14,7 @@ import { Shell } from "./Shell";
 import { SettingsScreen } from "./settings/SettingsScreen";
 import { follow, unfollow } from "./things/store";
 import type { Me, StateOfHome } from "./types";
+import { welcome } from "./styles";
 
 const RETRY_MS = 3000;
 const STATE = ["state"];
@@ -24,6 +26,7 @@ async function readState(): Promise<StateOfHome> {
   }
   if (state.me) {
     wear(state.me.look);
+    measureIn(state.me.degrees);
   }
   return state;
 }
@@ -31,6 +34,7 @@ async function readState(): Promise<StateOfHome> {
 export function App() {
   const queries = useQueryClient();
   const route = useRoute();
+  useDegrees();
   const [, draw] = useReducer((times: number) => times + 1, 0);
   const { data: state, isError } = useQuery({
     queryKey: STATE,
@@ -55,11 +59,11 @@ export function App() {
 
   if (!state) {
     return (
-      <main className="welcome welcome-full" data-away={isError}>
+      <main className={`${welcome} min-h-dvh data-[away=true]:*:[svg]:animate-breathe`} data-away={isError}>
         <Logo size={72} />
         {isError && (
           <div role="status">
-            <h1>{t("Can’t reach Open Home")}</h1>
+            <h1 className="mb-1 text-normal">{t("Can’t reach Open Home")}</h1>
             <p>{t("Reconnecting")}</p>
           </div>
         )}

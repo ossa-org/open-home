@@ -11,6 +11,7 @@ import { Disc } from "./Disc";
 import { call } from "./store";
 import type { ActionMeaning } from "./words";
 import { t } from "../i18n";
+import { control, controls, ending, plate, problemText, push } from "../styles";
 
 export const ICONS = { start: Play, pause: Pause, stop: Square, home: House };
 
@@ -61,14 +62,14 @@ export function ThingSheet({ shown, hasView, onClose }: SheetProps) {
         </span>
       )}
       {withIcon.length > 0 && (
-        <div className="controls">
+        <div className={controls}>
           {withIcon.map(([name, action]) => {
             const Icon = ICONS[action.means as keyof typeof ICONS];
             return (
               <button
                 key={name}
                 type="button"
-                className={name === main?.[0] ? "control control-main" : "control"}
+                className={control(name === main?.[0] ? "main" : "plain")}
                 aria-label={action.title}
                 title={action.title}
                 disabled={action.ready === false || thing.available === false}
@@ -80,21 +81,21 @@ export function ThingSheet({ shown, hasView, onClose }: SheetProps) {
           })}
         </div>
       )}
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
-      <div className="rows">
+      <div className={plate}>
         {rowsOf(thing).map(([name, property]) => (
           <PropertyRow key={name} shown={shown} name={name} property={property} onProblem={onProblem} />
         ))}
       </div>
       {plain.length > 0 && (
-        <div className="dialog-choices">
+        <div className="grid w-full gap-2">
           {plain.map(([name, action]) => (
             <button
               key={name}
               type="button"
-              className="push"
+              className={push()}
               disabled={action.ready === false || thing.available === false}
               onClick={() => void ask(name, action)}
             >
@@ -103,14 +104,14 @@ export function ThingSheet({ shown, hasView, onClose }: SheetProps) {
           ))}
         </div>
       )}
-      <div className="dialog-actions">
-        <button type="button" className="push" onClick={onClose}>
+      <div className={ending}>
+        <button type="button" className={push()} onClick={onClose}>
           {t("Close")}
         </button>
         {hasView && (
           <button
             type="button"
-            className="push push-main"
+            className={push("main")}
             onClick={() => go(`/open/${plugin}/${encodeURIComponent(thing.id)}`)}
           >
             {t("Open")}
@@ -137,17 +138,17 @@ function ActionForm({ shown, name, action, onClose }: ActionFormProps) {
   return (
     <Dialog label={action.title} onClose={onClose}>
       <h2>{action.title}</h2>
-      <div className="rows">
+      <div className={plate}>
         <SchemaForm schema={schema} value={value} onChange={setValue} />
       </div>
-      <p className="problem" role="alert">
+      <p className={problemText} role="alert">
         {problem}
       </p>
-      <div className="dialog-actions">
-        <button type="button" className="push" onClick={onClose}>
+      <div className={ending}>
+        <button type="button" className={push()} onClick={onClose}>
           {t("Cancel")}
         </button>
-        <button type="button" className="push push-main" disabled={busy} onClick={() => void send()}>
+        <button type="button" className={push("main")} disabled={busy} onClick={() => void send()}>
           {action.title}
         </button>
       </div>

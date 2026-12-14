@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { t } from "../i18n";
+import { field } from "../styles";
 
 type CodeFieldProps = { value: string; isRecovery?: boolean; onChange: (code: string) => void };
 
@@ -9,7 +10,7 @@ export function CodeField({ value, isRecovery = false, onChange }: CodeFieldProp
   return (
     <input
       key={label}
-      className="field field-code"
+      className={`${field} tracking-[0.12em] tabular-nums`}
       name="code"
       aria-label={label}
       placeholder={isRecovery ? "xxxx-xxxx-xxxx-xxxx" : "000000"}

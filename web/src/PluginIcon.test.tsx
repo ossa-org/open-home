@@ -13,7 +13,7 @@ function show(...statuses: number[]) {
       <PluginIcon plugin="open-robot" />
     </QueryClientProvider>,
   );
-  return { ask, shape: () => container.querySelector<HTMLElement>(".plugin-icon"), container };
+  return { ask, shape: () => container.querySelector<HTMLElement>("span[aria-hidden]"), container };
 }
 
 afterEach(() => {

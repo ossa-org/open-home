@@ -28,6 +28,7 @@ import {
   type ViewConfig,
 } from "./widgets";
 import { heard, t } from "../i18n";
+import { control } from "../styles";
 
 const DONE_MS = 1400;
 const DISCS = { mini: 44, small: 78, wide: 112, large: 132 };
@@ -133,7 +134,7 @@ function CardFace({ widget, shown, onOpen, onProblem }: ThingFaceProps) {
                 <button
                   key={name}
                   type="button"
-                  className={name === main ? "control control-main" : "control"}
+                  className={control(name === main ? "main" : "plain", "small")}
                   aria-label={action.title}
                   title={action.title}
                   disabled={action.ready === false || isAway}
@@ -289,6 +290,8 @@ function ViewFace({ widget, shown, onOpen }: ThingFaceProps) {
   if (!spec) {
     return null;
   }
+  const open = () =>
+    thing.view ? go(`/open/${shown.plugin}/${encodeURIComponent(thing.id)}`) : onOpen(keyOf(shown.plugin, thing.id));
   return (
     <div className="face face-view" data-away={thing.available === false}>
       {address && (
@@ -299,6 +302,7 @@ function ViewFace({ widget, shown, onOpen }: ThingFaceProps) {
           sandbox="allow-scripts"
           tabIndex={spec.interactive ? 0 : -1}
           data-interactive={spec.interactive === true}
+          onOpen={open}
         />
       )}
       {!spec.interactive && (
@@ -306,11 +310,7 @@ function ViewFace({ widget, shown, onOpen }: ThingFaceProps) {
           type="button"
           className="face-cover"
           aria-label={`${thing.title}, ${heard(spec.title)}`}
-          onClick={() =>
-            thing.view
-              ? go(`/open/${shown.plugin}/${encodeURIComponent(thing.id)}`)
-              : onOpen(keyOf(shown.plugin, thing.id))
-          }
+          onClick={open}
         />
       )}
     </div>

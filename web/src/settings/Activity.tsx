@@ -40,7 +40,7 @@ export function Activity() {
           <span className="line-text line-end">
             <time dateTime={entry.at}>{dateOf(entry.at)}</time>
             {entry.outcome !== "done" && (
-              <span className={entry.outcome === ASKED ? undefined : "problem"}>{heard(labelOf(entry.outcome))}</span>
+              <span className={entry.outcome === ASKED ? undefined : "text-signal"}>{heard(labelOf(entry.outcome))}</span>
             )}
           </span>
         </div>

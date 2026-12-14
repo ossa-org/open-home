@@ -1,3 +1,4 @@
+import { read, typed } from "../degrees";
 import { t } from "../i18n";
 import { useState } from "react";
 import type { Property, Schema, Shown } from "../types";
@@ -90,7 +91,7 @@ export function Input({ control, schema, label, value, onChange }: InputProps) {
 
 type TypedProps = {
   label: string;
-  schema: Schema;
+  schema: Schema & { unit?: string };
   isNumber: boolean;
   value: unknown;
   onChange: (value: unknown) => void;
@@ -98,12 +99,14 @@ type TypedProps = {
 
 /** Something that is typed. It is sent when the person is done with it. */
 function TypedInput({ label, schema, isNumber, value, onChange }: TypedProps) {
-  const [text, setText] = useState(value === undefined || value === null ? "" : String(value));
+  const [number, unit] = typeof value === "number" ? read(value, schema.unit) : [];
+  const shown = number === undefined || unit === schema.unit ? value : Math.round(number * 10) / 10;
+  const [text, setText] = useState(shown === undefined || shown === null ? "" : String(shown));
 
   const finish = () => {
     const next = isNumber ? Number(text) : text;
-    if (next !== value && !(isNumber && (text.trim() === "" || Number.isNaN(next)))) {
-      onChange(next);
+    if (next !== shown && !(isNumber && (text.trim() === "" || Number.isNaN(next)))) {
+      onChange(typeof next === "number" ? typed(next, schema.unit) : next);
     }
   };
 

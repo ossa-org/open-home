@@ -8,6 +8,7 @@ import { PluginPage } from "./PluginPage";
 import { PluginSettings } from "./PluginSettings";
 import { StorageSettings } from "./StorageSettings";
 import { t, word } from "../i18n";
+import { page, screen, tabs } from "../styles";
 
 const SECTIONS = [
   ["plugins", word("Plugins")],
@@ -31,10 +32,10 @@ export function SettingsScreen({ me, version, section, item }: SettingsProps) {
     return <PluginPage key={item} id={item} />;
   }
   return (
-    <div className="screen">
+    <div className={screen}>
       <Bar title={t("Settings")} />
       {me.admin && (
-        <nav className="tabs" aria-label={t("Settings")}>
+        <nav className={`${tabs} mx-auto mt-4 w-[min(488px,100%-2*var(--edge))]`} aria-label={t("Settings")}>
           {SECTIONS.map(([id, name]) => (
             <a key={id} aria-current={id === current ? "page" : undefined} {...to(`/settings/${id}`)}>
               {t(name)}
@@ -42,7 +43,7 @@ export function SettingsScreen({ me, version, section, item }: SettingsProps) {
           ))}
         </nav>
       )}
-      <main className="page">
+      <main className={page}>
         {current === "plugins" && <PluginSettings />}
         {current === "people" && <PeopleSettings me={me} />}
         {current === "storage" && <StorageSettings />}

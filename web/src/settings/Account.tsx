@@ -1,4 +1,5 @@
 import { ask } from "../api";
+import { DEGREES, measureIn, useDegrees, type Degrees } from "../degrees";
 import { LanguageSelect } from "../LanguageSelect";
 import { useWork } from "../hooks";
 import { go } from "../router";
@@ -20,6 +21,13 @@ export function Account({ me, version }: AccountProps) {
       await speak(next);
     });
 
+  const used = useDegrees();
+  const measure = (next: Degrees) =>
+    void run(async () => {
+      await ask("PUT", "degrees", { degrees: next });
+      measureIn(next);
+    });
+
   const leave = () =>
     run(async () => {
       await ask("DELETE", "session");
@@ -36,6 +44,21 @@ export function Account({ me, version }: AccountProps) {
         <div className="line">
           <strong>{t("Language")}</strong>
           <LanguageSelect disabled={busy} onChange={choose} />
+        </div>
+        <div className="line">
+          <strong>{t("Temperature")}</strong>
+          <select
+            aria-label={t("Temperature")}
+            value={used}
+            disabled={busy}
+            onChange={(event) => measure(event.target.value as Degrees)}
+          >
+            {Object.entries(DEGREES).map(([name, unit]) => (
+              <option key={name} value={name}>
+                {unit}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="line">
           <strong>Open Home</strong>

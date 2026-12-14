@@ -22,7 +22,7 @@ jiff.workspace = true
 open-home-app.workspace = true
 open-home-infrastructure.workspace = true
 async-stream = "0.3"
-axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio"] }
 futures-util = { version = "0.3", default-features = false }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
@@ -36,7 +36,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 [dev-dependencies]
 altcha = { version = "1", features = ["argon2"] }
 open-home-plugin.workspace = true
+data-encoding = "2"
 flate2 = "1"
+hmac = "0.13"
 http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http2"] }
+sha1 = "0.11"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"

@@ -20,9 +20,11 @@ Nested `AGENTS.md` files hold area rules and the closest one wins. This repo has
 cargo fmt --all --check
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
+cargo llvm-cov --locked --workspace --fail-under-lines 92
 pnpm -C web exec tsc --noEmit
 pnpm -C web test
 pnpm -C web test:coverage
+pnpm -C web test:e2e
 docker compose build
 scripts/smoke.sh ghcr.io/ossa-org/open-home
 apph check
@@ -70,9 +72,11 @@ A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image 
 
 **Do not comment code.** Documentation comments on functions, types and modules are fine. Enum variants, fields, and lines inside a body get none.
 
-**Take colours from the theme.** A colour on the screen is one of the properties that a theme gives, or is mixed from them in `web/src/styles.css`. The first theme, Graphite, is grey and follows the look of Open Robot. What removes something is `danger`: the text of the button that asks, and the whole button that does it. How to make one is in [web/src/look](web/src/look/README.md). Only a change of the theme or the mode fades the screen.
+**Style with Tailwind.** What an element looks like is written on it. A look that returns on several screens, such as a button or a field, is a name in `web/src/styles.ts`. `web/src/styles.css` keeps only what depends on something around it: the faces of widgets by their size, rows next to each other, the sidebar, and the parts of a form that the browser draws.
 
-**Test what broke.** A fix comes with a test that fails without it, and the test plays what the person and the plugin do, in order. `pnpm -C web test:coverage` reports coverage with Istanbul and holds the line set in `web/vitest.config.ts`, which only goes up.
+**Take colours from the theme.** A colour on the screen is one of the properties that a theme gives, or is mixed from them in `web/src/styles.css`, where Tailwind gets its names for them: `bg-tile`, `text-soft`. There is no other palette. The first theme, Graphite, is grey and follows the look of Open Robot. What removes something is `danger`: the text of the button that asks, and the whole button that does it. How to make one is in [web/src/look](web/src/look/README.md). Only a change of the theme or the mode fades the screen.
+
+**Test what broke.** A fix comes with a test that fails without it, and the test plays what the person and the plugin do, in order. `pnpm -C web test:coverage` reports coverage with Istanbul and holds the line set in `web/vitest.config.ts`, which only goes up. `cargo llvm-cov` does the same for Rust, with the line in `.github/workflows/ci.yml`. A test of a screen talks to the portal of `web/src/testing/portal.tsx`, and `web/e2e` uses a real one that starts on this computer, without a container.
 
 ## Boundaries
 
