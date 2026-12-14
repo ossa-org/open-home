@@ -1,0 +1,20 @@
+services:
+  open-home:
+    environment:
+      OPEN_HOME_DATABASE: postgres://open-home:${POSTGRES_PASSWORD:?set it in .env}@127.0.0.1:5432/open-home
+    depends_on:
+      - postgres
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: open-home
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    ports:
+      - 127.0.0.1:5432:5432
+    volumes:
+      - postgres:/var/lib/postgresql
+
+volumes:
+  postgres:

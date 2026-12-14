@@ -1,0 +1,10 @@
+{
+  "plugins": [
+    {
+      "id": "open-robot",
+      "name": "Open Robot",
+      "description": "Roomba and Braava robots on your own network, without an account or a cloud",
+      "source": "https://github.com/ossa-org/open-robot"
+    }
+  ]
+}

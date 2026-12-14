@@ -1,0 +1,240 @@
+import { LayoutDashboard, Plus, Puzzle, Settings } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { wordsOf } from "./api";
+import { loadBoards, saveBoard, useBoards } from "./boards/useBoards";
+import { HOME, newId } from "./boards/widgets";
+import { useLoad } from "./hooks";
+import { Logo } from "./Logo";
+import { NameDialog } from "./NameDialog";
+import { go, to } from "./router";
+import { SidebarProvider, useSidebarState } from "./sidebar";
+import { statusOf } from "./things/describe";
+import { Disc } from "./things/Disc";
+import { useThings } from "./things/store";
+import type { AppLink } from "./types";
+
+const THINGS_LISTED = 8;
+
+type ShellProps = { route: string[]; children: ReactNode };
+
+/** The sidebar with everything there is to open, beside the page that is open. */
+export function Shell({ route, children }: ShellProps) {
+  const sidebar = useSidebarState();
+  const { isPhone, isOpen, toggle, close } = sidebar;
+  const { connected } = useThings();
+  const sheet = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    if (isPhone && isOpen) {
+      sheet.current?.showModal();
+    }
+    return () => sheet.current?.close();
+  }, [isPhone, isOpen]);
+
+  useEffect(() => {
+    const load = () => {
+      if (document.visibilityState === "visible") {
+        void loadBoards().catch(() => undefined);
+      }
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
+    return () => document.removeEventListener("visibilitychange", load);
+  }, [connected]);
+
+  return (
+    <SidebarProvider value={sidebar}>
+      <div className="shell" data-sidebar={isPhone ? "over" : isOpen ? "expanded" : "collapsed"}>
+        {isPhone ? (
+          isOpen && (
+            <dialog
+              ref={sheet}
+              className="sidebar-sheet"
+              aria-label="Sidebar"
+              onCancel={(event) => {
+                event.preventDefault();
+                close();
+              }}
+              onPointerDown={(event) => event.target === event.currentTarget && close()}
+            >
+              <Sidebar route={route} isIcons={false} onGo={close} />
+            </dialog>
+          )
+        ) : (
+          <>
+            <Sidebar route={route} isIcons={!isOpen} onGo={close} />
+            <button
+              type="button"
+              className="sidebar-rail"
+              tabIndex={-1}
+              aria-hidden="true"
+              title="Toggle sidebar"
+              onClick={toggle}
+            />
+          </>
+        )}
+        {children}
+      </div>
+    </SidebarProvider>
+  );
+}
+
+type SidebarProps = { route: string[]; isIcons: boolean; onGo: () => void };
+
+function Sidebar({ route, isIcons, onGo }: SidebarProps) {
+  const { all } = useThings();
+  const { boards = [] } = useBoards();
+  const plugins = [...new Set([...all.values()].map((shown) => shown.plugin))].sort().join();
+  const { value: apps = [], reload } = useLoad<AppLink[]>("apps");
+  const [naming, setNaming] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [section = "board", item = HOME, part] = route;
+
+  useEffect(() => {
+    void reload();
+  }, [plugins, route[0], reload]);
+
+  const create = async (name: string) => {
+    const id = newId();
+    try {
+      await saveBoard({ id, name, widgets: [] });
+      setNaming(false);
+      onGo();
+      go(`/board/${id}/edit`);
+    } catch (error) {
+      setProblem(wordsOf(error));
+    }
+  };
+
+  return (
+    <aside className="sidebar" aria-label="Sidebar">
+      <div className="sidebar-head">
+        <SidebarLink path="/" name="Open Home" isIcons={isIcons} onGo={onGo} icon={<Logo size={22} />} />
+      </div>
+      <nav className="sidebar-body">
+        <section>
+          <h2>Dashboards</h2>
+          <button
+            type="button"
+            className="sidebar-add"
+            aria-label="New dashboard"
+            title="New dashboard"
+            onClick={() => setNaming(true)}
+          >
+            <Plus size={16} />
+          </button>
+          {boards.map((board) => (
+            <SidebarLink
+              key={board.id}
+              path={board.id === HOME ? "/" : `/board/${board.id}`}
+              name={board.name}
+              isIcons={isIcons}
+              isCurrent={section === "board" && item === board.id}
+              onGo={onGo}
+              icon={<LayoutDashboard size={18} />}
+            />
+          ))}
+        </section>
+        {apps
+          .filter((app) => app.view)
+          .map((app) => {
+            const things = [...all.values()].filter((shown) => shown.plugin === app.id && shown.thing.view);
+            const isHere = section === "open" && item === app.id;
+            return (
+              <section key={app.id}>
+                <h2>{app.name}</h2>
+                {things.length === 0 || things.length > THINGS_LISTED ? (
+                  <SidebarLink
+                    path={`/open/${app.id}`}
+                    name={app.name}
+                    isIcons={isIcons}
+                    isCurrent={isHere}
+                    onGo={onGo}
+                    icon={<Puzzle size={18} />}
+                  />
+                ) : (
+                  things.map((shown, at) => (
+                    <SidebarLink
+                      key={shown.thing.id}
+                      path={`/open/${app.id}/${encodeURIComponent(shown.thing.id)}`}
+                      name={shown.thing.title}
+                      isIcons={isIcons}
+                      isCurrent={isHere && (part === undefined ? at === 0 : part === shown.thing.id)}
+                      onGo={onGo}
+                      icon={<Disc shown={shown} size={26} />}
+                      tone={statusOf(shown.thing).tone}
+                    />
+                  ))
+                )}
+              </section>
+            );
+          })}
+      </nav>
+      <div className="sidebar-foot">
+        <SidebarLink
+          path="/settings"
+          name="Settings"
+          isIcons={isIcons}
+          isCurrent={section === "settings"}
+          onGo={onGo}
+          icon={<Settings size={18} />}
+        />
+      </div>
+      {naming && (
+        <NameDialog
+          title="New dashboard"
+          action="Create"
+          problem={problem}
+          onDone={create}
+          onClose={() => setNaming(false)}
+        />
+      )}
+    </aside>
+  );
+}
+
+type SidebarLinkProps = {
+  path: string;
+  name: string;
+  icon: ReactNode;
+  isIcons: boolean;
+  isCurrent?: boolean;
+  tone?: string;
+  onGo: () => void;
+};
+
+/** Beside a row of icons the name is a tip. It lies over the page, so the sidebar cannot cut it. */
+function SidebarLink({ path, name, icon, isIcons, isCurrent, tone, onGo }: SidebarLinkProps) {
+  const [tip, setTip] = useState<number>();
+  const link = to(path);
+  const show = (target: HTMLElement) => {
+    const { top, height } = target.getBoundingClientRect();
+    setTip(top + height / 2);
+  };
+
+  return (
+    <a
+      {...link}
+      className="sidebar-link"
+      aria-current={isCurrent ? "page" : undefined}
+      aria-label={name}
+      onClick={(event) => {
+        link.onClick(event);
+        onGo();
+      }}
+      onPointerEnter={(event) => show(event.currentTarget)}
+      onPointerLeave={() => setTip(undefined)}
+      onFocus={(event) => show(event.currentTarget)}
+      onBlur={() => setTip(undefined)}
+    >
+      <span className="sidebar-icon">{icon}</span>
+      <span className="sidebar-name">{name}</span>
+      {tone && <span className="status sidebar-tone" data-tone={tone} />}
+      {isIcons && tip !== undefined && (
+        <span className="tip" role="tooltip" style={{ top: tip }}>
+          {name}
+        </span>
+      )}
+    </a>
+  );
+}

@@ -1,0 +1,14 @@
+services:
+  open-home:
+    build: .
+    image: open-home
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - data:/data
+      - backups:/backups
+    stop_grace_period: 30s
+
+volumes:
+  data:
+  backups:

@@ -1,0 +1,29 @@
+[package]
+name = "open-home-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+open-home-protocol.workspace = true
+open-home-documents.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+jiff.workspace = true
+argon2 = "0.6"
+chacha20poly1305 = "0.11"
+getrandom = "0.4"
+sha2 = "0.11"
+
+[dev-dependencies]
+open-home-plugin.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

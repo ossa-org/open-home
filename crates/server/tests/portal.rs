@@ -1,0 +1,507 @@
+//! The whole portal over HTTP, with a plugin that is a real process.
+
+use std::net::SocketAddr;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, Response, StatusCode, header};
+use axum::routing::get;
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use http_body_util::BodyExt;
+use open_home_app::{Place, Portal};
+use open_home_plugin::documents::{Documents, Model};
+use open_home_plugin::protocol::{Act, Action, Failure, Kind, Level, Property, Thing};
+use open_home_plugin::{App, BusDocuments, Home, Settings, view::Person};
+use open_home_server::{Config, open, router};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+struct Lamp {
+    home: Home,
+    documents: Arc<BusDocuments>,
+}
+
+impl Lamp {
+    async fn show(&self) {
+        let on = self.documents.get("lamps", "on").await.expect("documents");
+        let on = on.unwrap_or(json!(false));
+        let lamp = Thing::new("lamp", "Lamp")
+            .area("Kitchen")
+            .is(Kind::LIGHT)
+            .property("on", Property::on_off().writable(), on);
+        self.home.put(&lamp).await.expect("put");
+    }
+}
+
+#[async_trait::async_trait]
+impl App for Lamp {
+    async fn act(&self, act: Act) -> Result<Value, Failure> {
+        if let Action::Write { property, value } = act.action {
+            let kept = self.documents.put("lamps", "on", value.clone()).await;
+            kept.map_err(Failure::failed)?;
+            self.home.set("lamp", [(property, value)].into()).await?;
+        }
+        Ok(Value::Null)
+    }
+
+    async fn reload(&self) {
+        self.show().await;
+    }
+}
+
+/// Not a test of its own: the package in these tests runs this very file again, as a plugin.
+#[tokio::test]
+#[ignore = "it is the plugin of the other tests"]
+async fn plugin() {
+    let Ok(settings) = Settings::from_env() else {
+        return;
+    };
+    let home = Home::connect(&settings, "1.0.0").await.expect("connect");
+    let model = Model {
+        app: "lamps",
+        version: "1.0.0",
+        steps: &[],
+    };
+    let lamp = Arc::new(Lamp {
+        documents: home.documents(model).await.expect("documents"),
+        home: home.clone(),
+    });
+    lamp.show().await;
+    let view = Router::new()
+        .route(
+            "/",
+            get(|Person(who): Person| async move {
+                format!("{} {}", who.person, who.may("lamp", Level::Control))
+            }),
+        )
+        .route(
+            "/sent",
+            get(|request: Request<Body>| async move {
+                let names: Vec<_> = request.headers().keys().map(ToString::to_string).collect();
+                ([(header::SET_COOKIE, "open-home=stolen")], names.join(" "))
+            }),
+        )
+        .route(
+            "/lamp.svg",
+            get(|| async { ([(header::CONTENT_TYPE, "image/svg+xml")], "<svg/>") }),
+        );
+    home.serve(&settings, lamp, view).await.expect("serve");
+}
+
+fn package() -> Vec<u8> {
+    let mut builder = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+    let this = std::env::current_exe().expect("this program");
+    let script = format!(
+        "#!/bin/sh\nexec '{}' --exact plugin --ignored --nocapture\n",
+        this.display()
+    );
+    let manifest = json!({
+        "protocol": 1, "id": "lamps", "name": "Lamps", "version": "1.0.0", "run": "run", "view": true
+    });
+    for (name, body) in [("open-home.json", manifest.to_string()), ("run", script)] {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(body.len() as u64);
+        header.set_mode(0o755);
+        builder
+            .append_data(&mut header, name, body.as_bytes())
+            .expect("append");
+    }
+    let gzip = builder.into_inner().expect("tar");
+    gzip.finish().expect("gzip")
+}
+
+struct Bench {
+    router: Router,
+    portal: Arc<Portal>,
+    directory: tempfile::TempDir,
+}
+
+fn place(kind: &str, path: &Path) -> Place {
+    Place {
+        id: Place::OWN.to_owned(),
+        name: "Open Home".to_owned(),
+        kind: kind.to_owned(),
+        address: path.to_string_lossy().into_owned(),
+    }
+}
+
+async fn bench() -> Bench {
+    let directory = tempfile::Builder::new()
+        .prefix("oh")
+        .tempdir_in("/tmp")
+        .expect("directory");
+    let data = directory.path().to_owned();
+    std::fs::create_dir_all(data.join("web/assets")).expect("web");
+    std::fs::write(data.join("web/index.html"), "<title>Open Home</title>").expect("index");
+    let config = Config {
+        address: SocketAddr::from(([127, 0, 0, 1], 0)),
+        web: data.join("web"),
+        sockets: data.join("s"),
+        database: place("sqlite", &data.join("home.sqlite3")),
+        backups: place("folder", &data.join("backups")),
+        metrics_token: Some("let me see".to_owned()),
+        plain_sources: false,
+        catalog: Some("https://127.0.0.1:1/".to_owned()),
+        data,
+    };
+    let portal = open(&config).await.expect("portal");
+    Bench {
+        router: router(portal.clone(), &config),
+        portal,
+        directory,
+    }
+}
+
+#[derive(Debug)]
+struct Got {
+    status: StatusCode,
+    cookie: String,
+    policy: String,
+    body: Vec<u8>,
+}
+
+impl Got {
+    async fn from(response: Response<Body>) -> Self {
+        let text = |name| {
+            let value = response.headers().get(name);
+            value.map_or_else(String::new, |value| {
+                value.to_str().expect("text").to_owned()
+            })
+        };
+        Self {
+            status: response.status(),
+            cookie: text(header::SET_COOKIE)
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+            policy: text(header::CONTENT_SECURITY_POLICY),
+            body: response
+                .into_body()
+                .collect()
+                .await
+                .expect("body")
+                .to_bytes()
+                .to_vec(),
+        }
+    }
+
+    fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or_else(|_| panic!("no json: {self:?}"))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+impl Bench {
+    async fn send(&self, request: Request<Body>) -> Got {
+        Got::from(self.router.clone().oneshot(request).await.expect("answer")).await
+    }
+
+    async fn ask(&self, cookie: &str, method: &str, path: &str, body: Value) -> Got {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(body.to_string()));
+        self.send(request.expect("request")).await
+    }
+
+    async fn get(&self, cookie: &str, path: &str) -> Got {
+        self.ask(cookie, "GET", path, Value::Null).await
+    }
+
+    async fn upload(&self, cookie: &str, path: &str, bytes: Vec<u8>) -> Got {
+        let request = Request::post(path)
+            .header(header::COOKIE, cookie)
+            .header("sec-fetch-site", "same-origin")
+            .body(Body::from(bytes));
+        self.send(request.expect("request")).await
+    }
+
+    async fn admin(&self) -> String {
+        let who = json!({ "name": "Ala", "password": "password" });
+        let got = self.ask("", "POST", "/api/settle-in", who).await;
+        assert_eq!(got.status, StatusCode::NO_CONTENT, "{got:?}");
+        got.cookie
+    }
+
+    async fn person(&self, admin: &str, name: &str, grants: Value) -> String {
+        let role = json!({ "name": name, "grants": grants });
+        let role = self.ask(admin, "POST", "/api/roles", role).await.json();
+        let who = json!({ "name": name, "password": "password", "role": role["id"] });
+        let added = self.ask(admin, "POST", "/api/people", who.clone()).await;
+        assert_eq!(added.status, StatusCode::NO_CONTENT, "{added:?}");
+        self.ask("", "POST", "/api/session", who).await.cookie
+    }
+
+    async fn install(&self, admin: &str) {
+        let found = self.upload(admin, "/api/packages/file", package()).await;
+        assert_eq!(found.status, StatusCode::OK, "{found:?}");
+        let ticket = found.json()["ticket"].clone();
+        let choice = json!({ "ticket": ticket });
+        let done = self.ask(admin, "POST", "/api/plugins", choice).await;
+        assert_eq!(done.status, StatusCode::OK, "{done:?}");
+        let plugin = self.get(admin, "/api/plugins/lamps").await.json();
+        let lines = self.get(admin, "/api/plugins/lamps/lines").await.text();
+        assert_eq!(plugin["health"]["state"], "running", "{plugin} {lines}");
+    }
+
+    async fn switch(&self, cookie: &str, on: bool) -> StatusCode {
+        let act = json!({
+            "plugin": "lamps", "thing": "lamp", "do": { "write": { "property": "on", "value": on } }
+        });
+        self.ask(cookie, "POST", "/api/act", act).await.status
+    }
+
+    async fn is_on(&self, cookie: &str) -> Value {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let things = self.get(cookie, "/api/things").await.json();
+        things[0]["thing"]["values"]["on"].clone()
+    }
+}
+
+#[tokio::test]
+async fn a_new_home_is_settled_once_and_closed_to_strangers() {
+    let bench = bench().await;
+    let state = bench.get("", "/api/state").await.json();
+    assert_eq!(
+        (&state["settled"], &state["me"]),
+        (&json!(false), &Value::Null)
+    );
+    let admin = bench.admin().await;
+    let again = json!({ "name": "Eve", "password": "password" });
+    let again = bench.ask("", "POST", "/api/settle-in", again).await;
+    assert_eq!(again.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        bench.get(&admin, "/api/state").await.json()["me"]["admin"],
+        true
+    );
+    for path in [
+        "/api/things",
+        "/api/changes",
+        "/api/plugins",
+        "/api/people",
+        "/api/audit",
+        "/api/archive",
+    ] {
+        let status = bench.get("open-home=guess", path).await.status;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+    }
+    let page = bench.get("", "/people/anything").await;
+    assert!(page.text().contains("Open Home") && page.policy.contains("default-src 'self'"));
+    assert_eq!(bench.get("", "/health").await.text(), "ok");
+    let out = bench
+        .ask(&admin, "DELETE", "/api/session", Value::Null)
+        .await;
+    assert_eq!(out.status, StatusCode::NO_CONTENT);
+    let status = bench.get(&admin, "/api/things").await.status;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn only_the_portal_itself_may_change_something() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let cases = [
+        ("sec-fetch-site", "cross-site"),
+        ("sec-fetch-site", "same-site"),
+        ("origin", "null"),
+        ("origin", "https://evil.example"),
+    ];
+    for (name, value) in cases {
+        let request = Request::put("/api/boards/home")
+            .header(header::COOKIE, &admin)
+            .header(header::HOST, "home.local")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(name, value)
+            .body(Body::from("[]"));
+        let status = bench.send(request.expect("request")).await.status;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {value}");
+    }
+}
+
+#[tokio::test]
+async fn a_plugin_is_installed_used_backed_up_and_removed() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    assert_eq!(bench.is_on(&admin).await, json!(false));
+    assert_eq!(bench.switch(&admin, true).await, StatusCode::OK);
+    assert_eq!(bench.is_on(&admin).await, json!(true));
+
+    let archive = bench.get(&admin, "/api/plugins/lamps/archive").await.body;
+    let saved = bench.ask(&admin, "POST", "/api/plugins/lamps/backups", Value::Null);
+    assert_eq!(saved.await.status, StatusCode::NO_CONTENT);
+    bench.switch(&admin, false).await;
+    let brought = bench.upload(&admin, "/api/plugins/lamps/archive", archive);
+    assert_eq!(brought.await.status, StatusCode::NO_CONTENT);
+    assert_eq!(bench.is_on(&admin).await, json!(true));
+    bench.switch(&admin, false).await;
+    let backups = bench.get(&admin, "/api/plugins/lamps/backups").await.json();
+    let name = backups[0]["name"].as_str().expect("backup").to_owned();
+    let path = format!("/api/plugins/lamps/backups/{name}");
+    let restored = bench.ask(&admin, "POST", &path, Value::Null).await;
+    assert_eq!(restored.status, StatusCode::NO_CONTENT, "{restored:?}");
+    assert_eq!(bench.is_on(&admin).await, json!(true));
+
+    let other = bench.directory.path().join("other.sqlite3");
+    let database = json!({ "name": "Other", "kind": "sqlite", "address": other });
+    let database = bench.ask(&admin, "POST", "/api/databases", database).await;
+    let choices = json!({
+        "database": database.json()["id"], "backupPlace": "open-home", "backupEvery": "week",
+        "backupsKept": 3
+    });
+    let moved = bench
+        .ask(&admin, "PUT", "/api/plugins/lamps", choices)
+        .await;
+    assert_eq!(moved.status, StatusCode::NO_CONTENT, "{moved:?}");
+    let mut tries = 0;
+    while bench.switch(&admin, true).await != StatusCode::OK && tries < 100 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tries += 1;
+    }
+    assert_eq!(bench.is_on(&admin).await, json!(true));
+
+    let gone = bench.ask(&admin, "DELETE", "/api/plugins/lamps", Value::Null);
+    assert_eq!(gone.await.status, StatusCode::NO_CONTENT);
+    assert_eq!(bench.get(&admin, "/api/things").await.json(), json!([]));
+    assert!(!bench.directory.path().join("plugins/lamps").exists());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let audit = bench.get(&admin, "/api/audit").await.text();
+    assert!(audit.contains("\"uninstall\""), "{audit}");
+}
+
+#[tokio::test]
+async fn a_role_decides_what_a_person_sees_and_does() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let guest = json!([{ "on": "area", "area": "Kitchen", "level": "view" }]);
+    let guest = bench.person(&admin, "Guest", guest).await;
+    let nobody = bench.person(&admin, "Nobody", json!([])).await;
+
+    assert_eq!(bench.is_on(&guest).await, json!(false));
+    let apps = json!([{ "id": "lamps", "name": "Lamps", "view": true }]);
+    assert_eq!(bench.get(&guest, "/api/apps").await.json(), apps);
+    assert_eq!(bench.get(&nobody, "/api/apps").await.json(), json!([]));
+    assert_eq!(bench.switch(&guest, true).await, StatusCode::FORBIDDEN);
+    assert_eq!(bench.get(&nobody, "/api/things").await.json(), json!([]));
+    assert_eq!(bench.switch(&nobody, true).await, StatusCode::NOT_FOUND);
+    for path in ["/api/plugins", "/api/people", "/api/places", "/api/audit"] {
+        assert_eq!(bench.get(&guest, path).await.status, StatusCode::FORBIDDEN);
+    }
+    let view = "/api/plugins/lamps/view";
+    let refused = bench.ask(&nobody, "POST", view, Value::Null).await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+    let opened = bench.ask(&guest, "POST", view, Value::Null).await.json();
+    let address = opened["address"].as_str().expect("address").to_owned();
+    assert_eq!(bench.get("", &address).await.text(), "Guest false");
+}
+
+#[tokio::test]
+async fn a_view_never_gets_hold_of_the_portal() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let opened = bench.ask(&admin, "POST", "/api/plugins/lamps/view", Value::Null);
+    let opened = opened.await.json();
+    let address = opened["address"].as_str().expect("address").to_owned();
+    let sent = Request::get(format!("{address}sent"))
+        .header(header::COOKIE, &admin)
+        .header(header::AUTHORIZATION, "Bearer t")
+        .header(
+            "x-open-home-caller",
+            "{\"person\":\"root\",\"all\":\"manage\"}",
+        )
+        .body(Body::empty());
+    let sent = bench.send(sent.expect("request")).await;
+    assert_eq!(sent.text(), "host x-open-home-caller");
+    assert_eq!(sent.cookie, "");
+    assert!(sent.policy.starts_with("sandbox ") && !sent.policy.contains("same-origin"));
+
+    let picture = bench
+        .get(&admin, "/api/plugins/lamps/picture/lamp.svg")
+        .await;
+    assert_eq!(picture.text(), "<svg/>");
+    assert!(picture.policy.starts_with("sandbox "));
+    let page = bench.get(&admin, "/api/plugins/lamps/picture/sent").await;
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
+
+    let wrong = bench.get(&admin, "/plugins/lamps/guess/").await.status;
+    assert_eq!(wrong, StatusCode::UNAUTHORIZED);
+    bench
+        .ask(&admin, "DELETE", "/api/session", Value::Null)
+        .await;
+    let after = bench.get("", &address).await.status;
+    assert_eq!(
+        after,
+        StatusCode::UNAUTHORIZED,
+        "a view ends with its session"
+    );
+}
+
+#[tokio::test]
+async fn a_page_hears_of_a_change_and_numbers_need_the_token() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let request = Request::get("/api/changes")
+        .header(header::COOKIE, &admin)
+        .body(Body::empty())
+        .expect("request");
+    let response = bench.router.clone().oneshot(request).await.expect("stream");
+    let mut body = response.into_body();
+    let mut next = async || {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await;
+        let frame = frame.expect("in time").expect("frame").expect("data");
+        String::from_utf8(frame.into_data().expect("data").to_vec()).expect("text")
+    };
+    assert!(next().await.starts_with("event: things\n"));
+    bench.switch(&admin, true).await;
+    let told = next().await;
+    assert!(
+        told.starts_with("event: thing\n") && told.contains("\"on\":true"),
+        "{told}"
+    );
+
+    assert_eq!(
+        bench.get(&admin, "/metrics").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let request = Request::get("/metrics")
+        .header(header::AUTHORIZATION, "Bearer let me see")
+        .body(Body::empty());
+    let text = bench.send(request.expect("request")).await.text();
+    assert!(
+        text.contains("open_home_act_seconds_count{plugin=\"lamps\"} 1"),
+        "{text}"
+    );
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn a_dashboard_is_kept_for_the_one_who_made_it() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let widget =
+        json!({ "id": "a", "kind": "button", "size": "mini", "config": { "title": "Off" } });
+    let board = json!({ "id": "other", "name": "Upstairs", "widgets": [widget] });
+    let put = bench
+        .ask(&admin, "PUT", "/api/boards/upstairs", board)
+        .await;
+    assert_eq!(put.status, StatusCode::NO_CONTENT);
+    let kept = bench.get(&admin, "/api/boards").await.json();
+    assert_eq!(kept[0]["id"], "upstairs");
+    assert_eq!(kept[0]["widgets"][0]["config"]["title"], "Off");
+    let status = bench.get("", "/api/boards").await.status;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

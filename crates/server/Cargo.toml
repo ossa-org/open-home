@@ -1,0 +1,39 @@
+[package]
+name = "open-home-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+open-home-protocol.workspace = true
+open-home-documents.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+jiff.workspace = true
+open-home-app.workspace = true
+open-home-infrastructure.workspace = true
+async-stream = "0.3"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+futures-util = { version = "0.3", default-features = false }
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+percent-encoding = "2"
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.7", features = ["compression-gzip", "fs", "set-header"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+open-home-plugin.workspace = true
+flate2 = "1"
+http-body-util = "0.1"
+tar = { version = "0.4", default-features = false }
+tempfile = "3"
