@@ -110,7 +110,7 @@ export function WidgetSheet({ widget, isNew, onDone, onRemove, onClose }: Widget
       </div>
       {draft.kind === "button" && <ButtonFields config={draft.config as ButtonConfig} onSet={set} />}
       <div className="dialog-actions">
-        <button type="button" className="push" onClick={isNew ? onClose : onRemove}>
+        <button type="button" className={isNew ? "push" : "push danger"} onClick={isNew ? onClose : onRemove}>
           {isNew ? t("Cancel") : t("Remove")}
         </button>
         <button type="button" className="push push-main" onClick={() => onDone(draft)}>
@@ -249,7 +249,7 @@ function ButtonFields({ config, onSet }: { config: ButtonConfig; onSet: (config:
             {steps.length > 1 && (
               <button
                 type="button"
-                className="step-remove"
+                className="step-remove danger"
                 onClick={() => onSet({ steps: steps.filter((_, place) => place !== at) })}
               >
                 {t("Remove")}

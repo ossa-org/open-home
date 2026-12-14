@@ -15,5 +15,6 @@ Every JSON file in `themes` is a theme, and shows up in the settings by itself. 
 | `menu` | What lies above the page |
 | `accent` | Main buttons, switches and sliders |
 | `signal` | A problem |
+| `danger` | A button that removes something |
 | `active` | Something at work, and the focus |
 | `energy` | Something ready |

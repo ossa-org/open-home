@@ -40,6 +40,8 @@ flowchart LR
 
 Every message passes the same gate: who is asking, may they, how long did it take. Access, metrics and traces are therefore written once, and a plugin cannot forget them.
 
+The same program runs in a container and, on Linux, without one. `scripts/install.sh` puts it in `/opt/open-home`, keeps the data in `/var/lib/open-home` and lets systemd start it. It is also the menu behind `sudo open-home`. The packages for it come from the target `package` of the `Dockerfile`, built on the oldest Debian they have to run on.
+
 ## Things
 
 A plugin publishes things. A thing describes itself, after the [W3C Thing Description](https://www.w3.org/TR/wot-thing-description11/):
@@ -88,12 +90,14 @@ Every person has dashboards of their own. Until somebody changes the first one, 
 | `card` | The picture, state and actions of a thing |
 | `button` | A list of steps. A step calls an action or writes a property, with its input filled in |
 | `value` | One property and its schema |
-| `heading` | A title |
+| `heading` | The name of a group. Its widgets are the ones after it, and they move with it |
 | `view` | A page of the plugin, named in `widgets` of the thing, in the sandbox of every plugin view |
 
 The settings of an action or of a plugin's widget are a form made from their JSON Schema, so a plugin gets them without code in the portal. The choices can change with the thing, such as the rooms of a robot. A widget whose thing is away keeps its place.
 
 The places are worked out in `web/src/boards/layout.ts` from the order and the sizes, so one dashboard fits a phone and a wall.
+
+A page of a plugin, whole or as a widget, wears the theme and the mode of the portal and speaks its language. It cannot reach the portal, so `web/src/PluginFrame.tsx` gives it these in the name of its frame, and in a message when they change. The plugin brings its icon as `icon.svg` and its words as `languages/<language>.json` beside its page. The contract is in the [SDK](https://github.com/ossa-org/open-home-sdk#look-and-language).
 
 ## The bus
 

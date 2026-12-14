@@ -21,6 +21,7 @@ export type Language = keyof typeof LANGUAGES;
 type Words = { interface: Record<string, string>; server: Record<string, string> };
 
 const KEPT = "language";
+const PLUGINS = "plugins";
 const files = import.meta.glob<Words>(["./*.json", "!./en.json"], { import: "default" });
 
 const isKnown = (tag: string | null | undefined): tag is Language => !!tag && Object.hasOwn(LANGUAGES, tag);
@@ -54,7 +55,7 @@ export const locale = () =>
  * their shape, and what nobody knows stays as it came.
  */
 export function heard(text: string): string {
-  const ns = ["server", "interface"];
+  const ns = ["server", "interface", PLUGINS];
   if (i18next.exists(text, { ns })) {
     return i18next.t(text, { ns });
   }
@@ -68,6 +69,18 @@ export function heard(text: string): string {
     }
   }
   return text;
+}
+
+/** Adds the words of a plugin in a language. What is known already stays as it is. */
+export function learn(tag: Language, words: unknown) {
+  const known = (i18next.getResourceBundle(tag, PLUGINS) ?? {}) as Record<string, string>;
+  const added = Object.entries(words && typeof words === "object" ? words : {}).filter(
+    ([english, text]) => typeof text === "string" && !Object.hasOwn(known, english),
+  );
+  if (added.length > 0) {
+    i18next.addResourceBundle(tag, PLUGINS, { ...known, ...Object.fromEntries(added) }, true, true);
+    i18next.emit("languageChanged", i18next.language);
+  }
 }
 
 /** What this device spoke last, or what the browser asks for. */

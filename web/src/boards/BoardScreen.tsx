@@ -10,13 +10,15 @@ import { NameDialog } from "../NameDialog";
 import { go, to } from "../router";
 import { useThings } from "../things/store";
 import { ThingSheet } from "../things/ThingSheet";
-import type { AppLink, Board, Me, Widget } from "../types";
+import type { AppLink, Board, Me, Widget, WidgetSize } from "../types";
 import { NoticeBar } from "./NoticeBar";
 import { BoardSkeleton } from "./BoardSkeleton";
 import { GAP, gridOf, lengthOf, placesOf } from "./layout";
+import { addTo, aim } from "./arrange";
+import { ResizeGrip } from "./ResizeGrip";
 import { useArrange } from "./useArrange";
 import { useBoards } from "./useBoards";
-import { automatic, HOME, offersOf, titleOf } from "./widgets";
+import { automatic, HOME, offersOf, sizesOf, thingOf, titleOf } from "./widgets";
 import { WidgetFace } from "./WidgetFace";
 import { WidgetSheet } from "./WidgetSheet";
 import { t } from "../i18n";
@@ -34,6 +36,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
   const [moving, setMoving] = useState<Widget[]>();
   const [sheet, setSheet] = useState<"offers" | "name" | { widget: Widget; isNew: boolean }>();
   const [open, setOpen] = useState<string>();
+  const into = useRef<string>(undefined);
   const made = useRef<{ key: string; widgets: Widget[] }>(undefined);
   const grid = useRef<HTMLDivElement>(null);
 
@@ -49,7 +52,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
 
   const [width, setWidth] = useState(0);
   const { columns, cell } = gridOf(width);
-  const { places, rows } = useMemo(() => placesOf(widgets, columns), [widgets, columns]);
+  const { places, empty, rows } = useMemo(() => placesOf(widgets, columns, editing), [widgets, columns, editing]);
   const edge = (width - lengthOf(columns, cell)) / 2;
   const slotOf = (one: string) => {
     const { x = 0, y = 0 } = places.get(one) ?? {};
@@ -77,6 +80,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
     grid,
     widgets,
     slotOf,
+    aimAt: (held, { x, y }) => aim(widgets, held, { x: (x - edge) / (cell + GAP), y: y / (cell + GAP) }, columns),
     onChange: (next, isDone) => {
       if (isDone && next !== board?.widgets) {
         save({ widgets: next });
@@ -97,19 +101,31 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
     }
   }, [boards, board]);
 
+  const offer = (group?: string) => {
+    into.current = group;
+    setSheet("offers");
+  };
   const put = (widget: Widget) =>
     save({
       widgets: widgets.some((one) => one.id === widget.id)
         ? widgets.map((one) => (one.id === widget.id ? widget : one))
-        : [...widgets, widget],
+        : addTo(widgets, widget, into.current),
     });
   const take = (gone: string) => save({ widgets: widgets.filter((one) => one.id !== gone) });
+  const resize = (id: string, size: WidgetSize, isDone: boolean) => {
+    const next = widgets.map((one) => (one.id === id ? { ...one, size } : one));
+    if (isDone) {
+      save({ widgets: next });
+    }
+    setMoving(isDone ? undefined : next);
+  };
   const finish = () => {
     setEditing(false);
     if (startsEditing) {
       go(id === HOME ? "/" : `/board/${id}`, true);
     }
   };
+  const waiting = (apps ?? []).filter(({ view }) => view);
   const shown = open === undefined ? undefined : all.get(open);
 
   return (
@@ -127,13 +143,13 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         }
         left={
           editing && (
-            <button type="button" className="tool" aria-label={t("Add widget")} title={t("Add widget")} onClick={() => setSheet("offers")}>
+            <button type="button" className="tool" aria-label={t("Add widget")} title={t("Add widget")} onClick={() => offer()}>
               <Plus size={20} />
             </button>
           )
         }
         right={
-          (all.size > 0 || widgets.length > 0) &&
+          isRead &&
           (editing ? (
             <button type="button" className="tool" aria-label={t("Done")} title={t("Done")} onClick={finish}>
               <Check size={20} />
@@ -149,30 +165,41 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
       <main className="home">
         {isRead && widgets.length === 0 && (
           <div className="welcome">
-            {all.size === 0 ? <Logo size={72} /> : <PanelsTopLeft size={56} strokeWidth={1.25} />}
-            {all.size === 0 && !me.admin && <p>{t("Nothing shared with you yet")}</p>}
-            {all.size > 0 ? (
+            {all.size === 0 && !editing ? <Logo size={72} /> : <PanelsTopLeft size={56} strokeWidth={1.25} />}
+            {all.size === 0 && !editing && waiting.length === 0 && !me.admin && <p>{t("Nothing shared with you yet")}</p>}
+            {all.size > 0 || editing ? (
               <button
                 type="button"
                 className="push push-main"
                 onClick={() => {
                   setEditing(true);
-                  setSheet("offers");
+                  offer();
                 }}
               >
                 {t("Add widget")}
               </button>
             ) : (
-              me.admin && (
-                <a className="push push-main" {...to("/settings/plugins")}>
-                  {apps?.length ? t("Add plugin") : t("Add first plugin")}
-                </a>
-              )
+              <>
+                {waiting.map(({ id: plugin, name }) => (
+                  <a key={plugin} className="push push-main" {...to(`/open/${plugin}`)}>
+                    {t("Set up {{name}}", { name })}
+                  </a>
+                ))}
+                {me.admin && apps && waiting.length === 0 && (
+                  <a className="push push-main" {...to("/settings/plugins")}>
+                    {apps.length ? t("Add plugin") : t("Add first plugin")}
+                  </a>
+                )}
+              </>
             )}
           </div>
         )}
         <div ref={grid} className="board" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows, cell)) : undefined }}>
           {width > 0 && !isRead && <BoardSkeleton width={width} />}
+          {editing &&
+            empty.map(({ y }) => (
+              <div key={y} className="board-gap" style={{ left: edge, top: y * (cell + GAP) + GAP / 2, width: lengthOf(columns, cell), height: cell }} />
+            ))}
           {width > 0 && isRead && widgets.map((widget) => (
             <div
               key={widget.id}
@@ -207,6 +234,25 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                   >
                     <Minus size={14} strokeWidth={3} />
                   </button>
+                  {widget.kind === "heading" && (
+                    <button
+                      type="button"
+                      className="widget-add"
+                      aria-label={t("Add widget to {{name}}", { name: titleOf(widget, all) })}
+                      onClick={() => offer(widget.id)}
+                    >
+                      <Plus size={14} strokeWidth={3} />
+                    </button>
+                  )}
+                  {sizesOf(widget, thingOf(widget, all)).length > 1 && (
+                    <ResizeGrip
+                      label={t("Resize {{name}}", { name: titleOf(widget, all) })}
+                      size={widget.size}
+                      sizes={sizesOf(widget, thingOf(widget, all))}
+                      cell={cell}
+                      onChange={(size, isDone) => resize(widget.id, size, isDone)}
+                    />
+                  )}
                 </>
               )}
             </div>

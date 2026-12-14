@@ -70,27 +70,39 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build-cache
-          key: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock') }}
-          restore-keys: image-${{ runner.arch }}-
+          key: image-bookworm-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock') }}
+          restore-keys: image-bookworm-${{ runner.arch }}-
       - name: Restore what the crates need
         if: github.event_name != 'push'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build-cache
-          key: image-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock') }}
-          restore-keys: image-${{ runner.arch }}-
+          key: image-bookworm-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'Cargo.lock') }}
+          restore-keys: image-bookworm-${{ runner.arch }}-
       - name: Hand it to the build
         uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
         with:
           cache-map: |
             {
               "build-cache/registry": "/usr/local/cargo/registry",
-              "build-cache/target": "/src/open-home/target"
+              "build-cache/target": "/bookworm"
             }
           skip-extraction: ${{ github.event_name != 'push' || steps.kept.outputs.cache-hit == 'true' }}
       - run: docker buildx build --load --tag open-home .
       - name: It starts and answers
         run: scripts/smoke.sh open-home
+      - name: It installs and updates without Docker
+        run: |
+          shellcheck scripts/*.sh
+          docker buildx build --target package --output type=local,dest=packages .
+          cp scripts/install.sh packages/
+          echo test > packages/VERSION
+          (cd packages && sha256sum -- *.tar.gz > SHA256SUMS)
+          for _ in install update; do
+            sudo OPEN_HOME_FROM="file://$PWD/packages" sh packages/install.sh
+          done
+          curl --insecure --silent --show-error --fail https://127.0.0.1:8443/health
+          sudo open-home remove
 
   passed:
     name: Passed

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 
 /** The colours a theme gives. Everything else on the screen is mixed from them. */
-export const COLOURS = ["ink", "paper", "tile", "side", "menu", "accent", "signal", "active", "energy"] as const;
+export const COLOURS = ["ink", "paper", "tile", "side", "menu", "accent", "signal", "danger", "active", "energy"] as const;
 
 export type Palette = Record<(typeof COLOURS)[number], string>;
 

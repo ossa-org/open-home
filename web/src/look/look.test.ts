@@ -33,11 +33,12 @@ describe.each(palettes)("the colours of %s", (_, palette) => {
   });
 
   it("can be read", () => {
-    const { ink, paper, tile, side, menu, accent, signal, active, energy } = palette;
+    const { ink, paper, tile, side, menu, accent, signal, danger, active, energy } = palette;
     for (const below of [paper, tile, side, menu]) {
       expect(contrast(mixed(ink, 0.88, below), below)).toBeGreaterThan(7);
       expect(contrast(mixed(ink, 0.62, below), below)).toBeGreaterThan(4.5);
       expect(contrast(signal, below)).toBeGreaterThan(4.5);
+      expect(contrast(danger, below)).toBeGreaterThan(4.5);
       expect(contrast(active, below)).toBeGreaterThan(3);
       expect(contrast(energy, below)).toBeGreaterThan(3);
     }

@@ -48,8 +48,9 @@ Every person has dashboards of their own. The first one shows everything until y
 | Button | Does one action or several, such as "clean the kitchen and turn off the lamp" |
 | Value | One number, switch or slider |
 | From a plugin | A small page of its own, such as the map of a robot |
+| Group | A name for the widgets under it. It takes them along when you move it |
 
-Each has a size, and settings with a preview. Drag a widget to move it, on a phone after a short press.
+While you edit, drag a widget to move it, on a phone after a short press. Its lower corner changes the size, and a tap opens the settings with a preview.
 
 ### Decide who may use what
 
@@ -75,7 +76,7 @@ The container can be stopped at any time, also in the middle of an install or an
 
 | Plugin | Devices | State |
 | --- | --- | --- |
-| [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog, for x86_64 and ARM with 64 bits |
+| [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog, for x86_64, ARM and RISC-V |
 
 An app like this also runs on its own, without Open Home.
 
@@ -83,33 +84,48 @@ To write a plugin, start with the [SDK](https://github.com/ossa-org/open-home-sd
 
 ## Getting started
 
-There is no release of Open Home yet, so Docker builds it from this repository the first time. It runs on x86_64, ARM with 64 or 32 bits, such as a Raspberry Pi, and RISC-V:
+On Linux, one line in a terminal:
 
 ```bash
-git clone https://github.com/ossa-org/open-home.git
-cd open-home
+curl -fsSL https://github.com/ossa-org/open-home/releases/latest/download/install.sh | sudo sh
+```
+
+It ends with the address to open. Choose a name and a password there, and you are in. Keys, certificate and all other secrets are made at the first start, and there is nothing to fill in.
+
+`sudo open-home` opens a menu to update, give somebody a new password, read the log or remove it. An update keeps everything, and when the new version does not start, the one before comes back.
+
+It needs systemd and Debian 12, Ubuntu 22.04 or newer, on x86_64, ARM with 64 or 32 bits, or RISC-V.
+
+### With Docker
+
+On macOS, Windows, a NAS, or when you prefer containers, take [compose.yaml](compose.yaml) and start it:
+
+```bash
+curl -fsSLO https://github.com/ossa-org/open-home/releases/latest/download/compose.yaml
 docker compose up -d
 ```
 
-On Linux, let plugins find devices by themselves, by putting the container straight on your network:
+Then open `https://<address of the machine>:8443`. To update, run `docker compose pull` and `docker compose up -d`.
+
+On Linux, let plugins find devices by themselves, by putting the container straight on your network. Download `compose.linux.yaml` from the same place, and:
 
 ```bash
 docker compose -f compose.yaml -f compose.linux.yaml up -d
 ```
 
-Without it, and on macOS and Windows, you type the address of a device. Docker keeps broadcasts of your network away from a container there.
+Without it, and on macOS and Windows, Docker keeps broadcasts of your network away from the container. Plugins then have to ask for devices one address at a time. Open Robot does, in the networks that home routers come with, and takes an address you type for the others.
 
-Open `https://<address of the machine>:8443`, choose a name and a password, and you are in. Keys, certificate and all other secrets are made at the first start, and there is nothing to fill in.
-
-Things to know:
+### Good to know
 
 - The browser warns once, because the portal made its certificate itself. With a certificate of your own, or behind a reverse proxy, it does not.
-- Keep a copy of `/data/secret.key`. Saved database addresses and the codes of two-step sign-in cannot be read without it, and it is in no backup.
+- Keep a copy of `secret.key`, which is in `/var/lib/open-home`, or in `/data` of the container. Saved database addresses and the codes of two-step sign-in cannot be read without it, and it is in no backup.
 - To install Open Home as an app on a phone, a browser asks for a certificate it trusts. Without one, open the same address in the browser.
 
 ### Adding a plugin
 
-Choose **Add plugin** and take one from the catalog, paste the address of its repository, or upload a package as a file. The first two need a release of the plugin.
+Choose **Add plugin** and take one from the catalog, paste the address of its repository, or drop a package on the page as a file. The first two need a release of the plugin.
+
+A package from a file is how you try a plugin that you are building. Drop the next build the same way, with the same version or another. It replaces only the program: the settings, the data and the dashboards stay, after a backup. A new build that does not start is taken back, with the data as it was. A plugin from a file gets no updates from a repository until you add it by its address again.
 
 Open Home checks that it fits this version and your machine before you can install it, and takes it away again when it does not run. Its database and backup place can be chosen there, or changed later. A plugin is somebody else's code inside your network, so install only what you trust.
 
@@ -123,6 +139,12 @@ A VPN such as Tailscale keeps the portal off the internet and is the safest way 
 4. Under **Settings, You**, switch on two-step sign-in, and have everybody else do the same. A passkey signs in without a password or a code. It belongs to the domain name, and the password stays a way in beside it.
 
 Somebody who lost their phone and their recovery codes gets in again when an administrator resets their protection under **People**. When nobody can, this gives a person a new password and takes their two-step sign-in and passkeys away:
+
+```bash
+sudo open-home password Ala
+```
+
+With Docker:
 
 ```bash
 docker compose stop
@@ -140,12 +162,12 @@ Under **Settings, System** an administrator can renew the certificate at any tim
 
 ### Settings
 
-None of these is needed.
+None of these is needed. Without Docker they go into `sudo systemctl edit open-home`, under `[Service]`, as `Environment=NAME=value`.
 
 | Setting | What it does |
 | --- | --- |
 | `OPEN_HOME_PORT` | The port of the portal, `8443` by default, for `docker compose` |
-| `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8443` in the container |
+| `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8443` by default |
 | `OPEN_HOME_DATABASE` | `postgres://...` for the portal's own data instead of the SQLite file |
 | `OPEN_HOME_DATABASE_PASSWORD_FILE` | A file with the password of that database, instead of one in the address |
 | `OPEN_HOME_BACKUPS` | The folder of the first backup place, `/backups` in the container |

@@ -154,6 +154,7 @@ impl Portal {
         })
     }
 
+    /// A package from a file leaves the repository behind, so a release never replaces it.
     async fn update_to(&self, record: &PluginRecord, unpacked: Unpacked) -> Outcome<Unfinished> {
         self.save_backup(record).await?;
         let before = PluginRecord::clone(&*self.record(&record.manifest.id)?);
@@ -161,7 +162,7 @@ impl Portal {
             ticket: unpacked.ticket,
             next: PluginRecord {
                 manifest: unpacked.manifest,
-                source: unpacked.source.or_else(|| before.source.clone()),
+                source: unpacked.source,
                 enabled: true,
                 ..before.clone()
             },
@@ -460,6 +461,27 @@ mod tests {
             let bench = cut_off(old, "bad", step, true).await;
             is_settled(&bench, Some("1")).await;
             let own = bench.engine.at("own").of(id.as_str());
+            assert_eq!(own.get("lamps", "on").await, Ok(Some(json!(true))));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_package_from_a_file_keeps_what_was_chosen_and_stored() {
+        use crate::ports::Places;
+        let bench = bench().await;
+        let id = bench.install("lamps@1").await;
+        let mut record = PluginRecord::clone(&bench.portal.record(&id).expect("record"));
+        record.source = Some("https://one".to_owned());
+        record.backups_kept = 3;
+        bench.portal.save(record).await.expect("save");
+        let own = bench.engine.at("own").of(id.as_str());
+        own.put("lamps", "on", json!(true)).await.expect("put");
+
+        for version in ["2", "2", "1"] {
+            bench.install(&format!("lamps@{version}")).await;
+            let record = bench.portal.record(&id).expect("record");
+            assert_eq!(record.manifest.version, version);
+            assert_eq!((record.source.as_deref(), record.backups_kept), (None, 3));
             assert_eq!(own.get("lamps", "on").await, Ok(Some(json!(true))));
         }
     }

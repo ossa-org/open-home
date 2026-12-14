@@ -8,6 +8,7 @@ const portal = {
 
 export default defineConfig({
   plugins: [react()],
+  build: { cssTarget: ["chrome123", "firefox120", "safari17.5"] },
   server: {
     host: "127.0.0.1",
     port: 5180,

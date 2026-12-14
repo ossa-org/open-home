@@ -1,4 +1,5 @@
 import { Bar } from "./Bar";
+import { PluginFrame } from "./PluginFrame";
 import { useLoad } from "./hooks";
 import { keyOf, useThings } from "./things/store";
 import type { AppLink } from "./types";
@@ -20,7 +21,7 @@ export function PluginView({ plugin, thing }: { plugin: string; thing?: string }
           <p>{problem}</p>
         </main>
       ) : address && (ready || thing === undefined) ? (
-        <iframe
+        <PluginFrame
           key={path}
           className="frame"
           title={name}

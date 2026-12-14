@@ -168,6 +168,7 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
         title={t("Remove {{name}}?", { name: person.name })}
         text={t("This account and its dashboards are deleted.")}
         action={t("Remove")}
+        isDanger
         busy={busy}
         problem={problem}
         onClose={() => setRemoving(false)}
@@ -206,7 +207,7 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
           {problem}
         </p>
         <div className="dialog-actions">
-          <button type="button" className="push" disabled={isMe} onClick={() => setRemoving(true)}>
+          <button type="button" className="push danger" disabled={isMe} onClick={() => setRemoving(true)}>
             {t("Remove")}
           </button>
           <button type="submit" className="push push-main" disabled={busy}>

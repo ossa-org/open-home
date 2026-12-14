@@ -428,6 +428,15 @@ button:disabled {
   color: var(--paper);
 }
 
+.danger {
+  color: var(--danger);
+}
+
+.push-danger {
+  background: var(--danger);
+  color: var(--paper);
+}
+
 .push-wide {
   width: 100%;
   height: 44px;
@@ -454,8 +463,7 @@ button:disabled {
   pointer-events: none;
 }
 
-.problem,
-.push.problem {
+.problem {
   color: var(--signal);
 }
 
@@ -483,6 +491,8 @@ p[role="status"]:empty {
   transition:
     left 220ms ease-out,
     top 220ms ease-out,
+    width 220ms ease-out,
+    height 220ms ease-out,
     translate 220ms ease-out;
 }
 
@@ -796,10 +806,10 @@ button.face:focus-visible {
   cursor: grabbing;
 }
 
-.widget-remove {
+.widget-add,
+.widget-remove,
+.widget-resize {
   position: absolute;
-  top: -13px;
-  left: calc(50% - 12px);
   display: grid;
   place-items: center;
   width: 24px;
@@ -809,14 +819,61 @@ button.face:focus-visible {
   color: var(--paper);
 }
 
-.widget-remove::after {
+.widget-remove {
+  top: -6px;
+  left: -6px;
+}
+
+.widget-resize {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.widget-add::after,
+.widget-remove::after,
+.widget-resize::after {
   position: absolute;
   inset: -8px;
   content: "";
 }
 
+.widget-add {
+  top: 8px;
+  right: 0;
+}
+
 .widget[data-kind="heading"] .widget-remove {
-  top: -2px;
+  top: 8px;
+  left: 0;
+}
+
+.plugin-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: -2px;
+}
+
+.file-drop {
+  position: fixed;
+  z-index: 10;
+  inset: 12px;
+  display: grid;
+  place-items: center;
+  border: 1.5px dashed var(--text-soft);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--paper) 85%, transparent);
+  font-size: 17px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.board-gap {
+  position: absolute;
+  border: 1.5px dashed var(--line);
+  border-radius: 22px;
 }
 
 .preview {
@@ -891,7 +948,6 @@ button.face:focus-visible {
   grid-column: 1 / -1;
   width: 100%;
   height: 42px;
-  color: var(--text-soft);
 }
 
 .step-remove:hover {
@@ -1856,8 +1912,7 @@ input[type="range"]::-moz-range-thumb {
   text-wrap: balance;
 }
 
-.dialog p.problem,
-.push.problem {
+.dialog p.problem {
   color: var(--signal);
 }
 

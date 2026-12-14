@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { LayoutDashboard, Plus, Puzzle, Settings } from "lucide-react";
+import { LayoutDashboard, Plus, Settings } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { wordsOf } from "./api";
 import { useBoards } from "./boards/useBoards";
 import { HOME, newId } from "./boards/widgets";
 import { useLoad } from "./hooks";
 import { Logo } from "./Logo";
+import { PluginIcon } from "./PluginIcon";
+import { PluginWords } from "./PluginWords";
 import { NameDialog } from "./NameDialog";
 import { go, to } from "./router";
 import { SkeletonLinks } from "./Skeleton";
@@ -27,6 +29,7 @@ export function Shell({ me, route, children }: ShellProps) {
   const { isPhone, isOpen, toggle, close } = sidebar;
   const { connected } = useThings();
   const queries = useQueryClient();
+  const { value: apps } = useLoad<AppLink[]>("apps");
   const sheet = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -74,6 +77,7 @@ export function Shell({ me, route, children }: ShellProps) {
           </>
         )}
         {children}
+        {apps?.filter(({ view }) => view).map(({ id }) => <PluginWords key={id} plugin={id} />)}
       </div>
     </SidebarProvider>
   );
@@ -158,7 +162,7 @@ function Sidebar({ me, route, isIcons, onGo }: SidebarProps) {
                     isIcons={isIcons}
                     isCurrent={isHere}
                     onGo={onGo}
-                    icon={<Puzzle size={18} />}
+                    icon={<PluginIcon plugin={app.id} />}
                   />
                 ) : (
                   things.map((shown, at) => (

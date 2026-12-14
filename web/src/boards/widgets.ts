@@ -1,4 +1,4 @@
-import { t } from "../i18n";
+import { heard, t } from "../i18n";
 import { actionsOf, choicesOf, controlOf, labelOf, reaches, rowsOf, byArea, meaning, startOf } from "../things/describe";
 import { keyOf } from "../things/store";
 import type { Board, Schema, Shown, ThingRef, Widget, WidgetSize } from "../types";
@@ -203,9 +203,9 @@ export function titleOf(widget: Widget, all: Things): string {
       return found ? labelOf(found[0], found[1].title) : t("Value");
     }
     case "heading":
-      return t("Heading");
+      return t("Group");
     case "view":
-      return specOf(widget, shown)?.title ?? t("Widget");
+      return heard(specOf(widget, shown)?.title ?? "") || t("Widget");
     default:
       return shown?.thing.title ?? t("Component");
   }
@@ -227,8 +227,8 @@ export function offersOf(all: Things): Offered[] {
   const offers: Offered[] = things.flatMap((shown) =>
     Object.entries(shown.thing.widgets ?? {}).map(([view, spec]) => ({
       key: `${keyOf(shown.plugin, shown.thing.id)}/${view}`,
-      title: spec.title,
-      text: spec.description ?? shown.thing.title,
+      title: heard(spec.title),
+      text: spec.description ? heard(spec.description) : shown.thing.title,
       make: () => widget("view", spec.sizes[0], { view, settings: spec.config ? startOf(spec.config) : {} }, shown),
     })),
   );
@@ -262,8 +262,8 @@ export function offersOf(all: Things): Offered[] {
   }
   offers.push({
     key: "heading",
-    title: t("Heading"),
-    text: t("Section title"),
+    title: t("Group"),
+    text: t("A name for the widgets under it"),
     make: () => widget("heading", "wide", { title: t("Room") }),
   });
   return offers;

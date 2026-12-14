@@ -7,8 +7,9 @@ RUN npm install --global --allow-scripts=pnpm "$(node -p 'require("./package.jso
 COPY web ./
 RUN pnpm build
 
-FROM --platform=$BUILDPLATFORM rust:1.100-slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS server
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS server
 ARG BUILDARCH TARGETARCH
+ENV CARGO_TARGET_DIR=/bookworm
 WORKDIR /src/open-home
 RUN case "$TARGETARCH" in \
         amd64) debian=amd64 gcc=x86_64-linux-gnu rust=x86_64-unknown-linux-gnu ;; \
@@ -29,9 +30,21 @@ RUN case "$TARGETARCH" in \
 COPY Cargo.toml Cargo.lock catalog.json ./
 COPY crates ./crates
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/open-home/target \
+    --mount=type=cache,target=/bookworm \
     cargo build --release --locked -p open-home-server \
-    && cp "target/$(cat /triple)/release/open-home-server" /open-home
+    && cp "/bookworm/$(cat /triple)/release/open-home-server" /open-home
+
+FROM server AS packed
+COPY --from=web /web/dist /package/web
+COPY LICENSE-MIT LICENSE-APACHE scripts/install.sh /package/
+RUN install -D /open-home /package/bin/open-home \
+    && sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml > /package/VERSION \
+    && case "$TARGETARCH" in amd64) arch=x86_64 ;; arm64) arch=aarch64 ;; *) arch="$TARGETARCH" ;; esac \
+    && mkdir /out \
+    && tar --owner=0 --group=0 -czf "/out/open-home-linux-$arch.tar.gz" -C /package .
+
+FROM scratch AS package
+COPY --from=packed /out /
 
 FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 LABEL org.opencontainers.image.source="https://github.com/ossa-org/open-home" \

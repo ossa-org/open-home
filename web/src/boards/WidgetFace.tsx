@@ -1,6 +1,7 @@
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Confirm } from "../Dialog";
+import { PluginFrame } from "../PluginFrame";
 import { go } from "../router";
 import { Input } from "../things/Controls";
 import { actionsOf, controlOf, labelOf, rowsOf, statusOf, wordsFor } from "../things/describe";
@@ -26,7 +27,7 @@ import {
   type ValueConfig,
   type ViewConfig,
 } from "./widgets";
-import { t } from "../i18n";
+import { heard, t } from "../i18n";
 
 const DONE_MS = 1400;
 const DISCS = { mini: 44, small: 78, wide: 112, large: 132 };
@@ -291,9 +292,9 @@ function ViewFace({ widget, shown, onOpen }: ThingFaceProps) {
   return (
     <div className="face face-view" data-away={thing.available === false}>
       {address && (
-        <iframe
+        <PluginFrame
           key={view}
-          title={`${thing.title}, ${spec.title}`}
+          title={`${thing.title}, ${heard(spec.title)}`}
           src={address + pathOf(spec.view, settings, widget.size)}
           sandbox="allow-scripts"
           tabIndex={spec.interactive ? 0 : -1}
@@ -304,7 +305,7 @@ function ViewFace({ widget, shown, onOpen }: ThingFaceProps) {
         <button
           type="button"
           className="face-cover"
-          aria-label={`${thing.title}, ${spec.title}`}
+          aria-label={`${thing.title}, ${heard(spec.title)}`}
           onClick={() =>
             thing.view
               ? go(`/open/${shown.plugin}/${encodeURIComponent(thing.id)}`)

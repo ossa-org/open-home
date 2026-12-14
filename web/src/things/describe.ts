@@ -28,7 +28,7 @@ export function choicesOf(schema: Schema & { unit?: string }): Choice[] | undefi
   }
   const named = schema.oneOf?.filter((option) => "const" in option);
   return named?.length
-    ? named.map((option) => ({ value: option.const, title: option.title ?? wordsFor(option.const) }))
+    ? named.map((option) => ({ value: option.const, title: option.title ? heard(option.title) : wordsFor(option.const) }))
     : undefined;
 }
 

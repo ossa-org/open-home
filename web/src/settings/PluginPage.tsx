@@ -9,7 +9,8 @@ import { Skeleton } from "../Skeleton";
 import { labelOf, wordsFor } from "../things/describe";
 import type { BackupFile, Choices, Found, LogEntry, Places, Plugin, Span } from "../types";
 import { ChoiceRows } from "./ChoiceRows";
-import { FileButton } from "./FileButton";
+import { FileButton, PackageButton } from "./FileButton";
+import { FileDrop } from "./FileDrop";
 import { tellProblem } from "../Toasts";
 import { Group } from "./Group";
 import { InstallDialog } from "./InstallDialog";
@@ -45,6 +46,9 @@ export function PluginPage({ id }: { id: string }) {
         toast.success(t("Up to date"));
       }
     });
+
+  const takePackage = (file: File) =>
+    void work(undefined, async () => setUpdate(await upload<Found>("packages/file", file)));
 
   const remove = async () => {
     const query = asking === "lose" ? "?withoutBackup=true" : "";
@@ -108,6 +112,7 @@ export function PluginPage({ id }: { id: string }) {
           />
         }
       />
+      <FileDrop disabled={busy || update !== undefined} onFile={takePackage} />
       <main className="page">
         <Group>
           <div className="line">
@@ -121,10 +126,14 @@ export function PluginPage({ id }: { id: string }) {
             <strong>{t("Version")}</strong>
             <span>{manifest.version}</span>
           </div>
-          {plugin.source && (
+          {plugin.source ? (
             <button type="button" className="line line-action" disabled={busy} onClick={() => void lookForUpdate()}>
               {plugin.update ? t("Update to {{version}}", { version: plugin.update }) : t("Check for updates")}
             </button>
+          ) : (
+            <PackageButton disabled={busy} onFile={takePackage}>
+              {t("Update from a file")}
+            </PackageButton>
           )}
         </Group>
 
@@ -197,7 +206,7 @@ export function PluginPage({ id }: { id: string }) {
         <Group>
           <button
             type="button"
-            className="line line-action problem"
+            className="line line-action danger"
             disabled={busy}
             onClick={() => setAsking("remove")}
           >
@@ -238,6 +247,7 @@ export function PluginPage({ id }: { id: string }) {
           title={t("Remove {{name}}?", { name: manifest.name })}
           text={t("Its data is deleted. A final backup is kept.")}
           action={t("Remove")}
+          isDanger
           busy={busy}
           onClose={() => setAsking(undefined)}
           onConfirm={() => void remove()}
@@ -248,6 +258,7 @@ export function PluginPage({ id }: { id: string }) {
           title={t("Remove without backup?")}
           text={t("The final backup failed. The data will be lost.")}
           action={t("Remove anyway")}
+          isDanger
           busy={busy}
           problem={problem}
           onClose={() => setAsking(undefined)}

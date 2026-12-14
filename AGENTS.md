@@ -69,7 +69,7 @@ A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image 
 
 **Do not comment code.** Documentation comments on functions, types and modules are fine. Enum variants, fields, and lines inside a body get none.
 
-**Take colours from the theme.** A colour on the screen is one of the properties that a theme gives, or is mixed from them in `web/src/styles.css`. The first theme, Graphite, is grey and follows the look of Open Robot. How to make one is in [web/src/look](web/src/look/README.md). Only a change of the theme or the mode fades the screen.
+**Take colours from the theme.** A colour on the screen is one of the properties that a theme gives, or is mixed from them in `web/src/styles.css`. The first theme, Graphite, is grey and follows the look of Open Robot. What removes something is `danger`: the text of the button that asks, and the whole button that does it. How to make one is in [web/src/look](web/src/look/README.md). Only a change of the theme or the mode fades the screen.
 
 ## Boundaries
 

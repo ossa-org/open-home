@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import type { Widget } from "../types";
+import type { Aim } from "./arrange";
 import { move } from "./widgets";
 
 const HOLD_MS = 180;
@@ -12,6 +13,7 @@ type ArrangeProps = {
   grid: RefObject<HTMLDivElement | null>;
   widgets: Widget[];
   slotOf: (id: string) => Spot;
+  aimAt: (id: string, at: Spot) => Aim;
   onChange: (widgets: Widget[], isDone: boolean) => void;
   onPick: (id: string) => void;
 };
@@ -20,7 +22,7 @@ type ArrangeProps = {
  * Moves widgets by hand. A mouse lifts one at once and a finger after a moment, so a page can still
  * be scrolled. The others make room, and the arrow keys do the same for the one in focus.
  */
-export function useArrange({ grid, widgets, slotOf, onChange, onPick }: ArrangeProps) {
+export function useArrange({ grid, widgets, slotOf, aimAt, onChange, onPick }: ArrangeProps) {
   const [lifted, setLifted] = useState<string>();
   const hold = useRef<Hold>(undefined);
   const over = useRef<string>(undefined);
@@ -107,16 +109,11 @@ export function useArrange({ grid, widgets, slotOf, onChange, onPick }: ArrangeP
         return;
       }
       follow();
-      const under = document
-        .elementsFromPoint(event.clientX, event.clientY)
-        .map((element) => element.closest<HTMLElement>("[data-widget]"))
-        .find((element) => element && element !== current.element && grid.current?.contains(element))?.dataset.widget;
-      if (under !== over.current) {
-        over.current = under;
-        const to = latest.current.findIndex((widget) => widget.id === under);
-        if (to >= 0) {
-          onChange(move(latest.current, id, to), false);
-        }
+      const board = grid.current?.getBoundingClientRect() ?? { left: 0, top: 0 };
+      const next = aimAt(id, { x: event.clientX - board.left, y: event.clientY - board.top });
+      if (next.over !== over.current) {
+        over.current = next.over;
+        onChange(next.widgets, false);
       }
     },
     onPointerUp: () => {

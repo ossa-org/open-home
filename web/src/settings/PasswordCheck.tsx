@@ -7,13 +7,14 @@ type PasswordCheckProps = {
   title: string;
   text?: string;
   action: string;
+  isDanger?: boolean;
   name: string;
   onCheck: (password: string) => Promise<unknown>;
   onClose: () => void;
 };
 
 /** Asks for the password before something about the safety of an account changes. */
-export function PasswordCheck({ title, text, action, name, onCheck, onClose }: PasswordCheckProps) {
+export function PasswordCheck({ title, text, action, isDanger, name, onCheck, onClose }: PasswordCheckProps) {
   const [password, setPassword] = useState("");
   const { busy, problem, run, clear } = useWork();
 
@@ -46,7 +47,7 @@ export function PasswordCheck({ title, text, action, name, onCheck, onClose }: P
           <button type="button" className="push" onClick={onClose}>
             {t("Cancel")}
           </button>
-          <button type="submit" className="push push-main" disabled={busy}>
+          <button type="submit" className={isDanger ? "push push-danger" : "push push-main"} disabled={busy}>
             {action}
           </button>
         </div>

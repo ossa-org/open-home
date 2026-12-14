@@ -51,7 +51,7 @@ export function NameDialog({ title, action, name = "", problem, remove, onDone, 
           </button>
         </div>
         {remove && (
-          <button type="button" className="push push-wide problem" onClick={remove.onRemove}>
+          <button type="button" className="push push-wide danger" onClick={remove.onRemove}>
             {remove.label}
           </button>
         )}

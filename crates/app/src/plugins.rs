@@ -147,7 +147,10 @@ impl Portal {
         let id = &record.manifest.id;
         PluginView {
             record: record.clone(),
-            update: self.updates.newer_than(id, &record.manifest.version),
+            update: record
+                .source
+                .as_ref()
+                .and_then(|_| self.updates.newer_than(id, &record.manifest.version)),
             health: self.supervisor.health(id),
             numbers: self.meter.numbers(id),
         }

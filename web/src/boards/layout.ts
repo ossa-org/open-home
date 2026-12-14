@@ -12,6 +12,9 @@ export const SPANS: Record<WidgetSize, [number, number]> = { mini: [2, 1], small
 /** A place on the board in cells. It can be a half, because everything is in the middle. */
 export type Place = { x: number; y: number; width: number; height: number };
 
+/** The place of every widget, where each part begins, and the parts with nothing in them. */
+export type Places = { places: Map<string, Place>; empty: Place[]; tops: number[]; rows: number };
+
 /** How many cells fit, and how large they are. On a phone there are always four. */
 export function gridOf(width: number): { columns: number; cell: number } {
   const columns = Math.min(MOST, Math.max(FEWEST, Math.floor((width + GAP) / (CELL + GAP))));
@@ -21,13 +24,21 @@ export function gridOf(width: number): { columns: number; cell: number } {
 /**
  * Finds a place for every widget. They go in order, each to the first gap that takes it. A heading
  * begins a part of its own. Within a part every row is in the middle of the board, and what is lower
- * than its neighbours is in the middle of the row.
+ * than its neighbours is in the middle of the row. While the board is edited an empty part has a row
+ * to put something in.
  */
-export function placesOf(widgets: Widget[], columns: number): { places: Map<string, Place>; rows: number } {
+export function placesOf(widgets: Widget[], columns: number, isEditing = false): Places {
+  const tops = [0];
+  const empty: Place[] = [];
   const places = new Map<string, Place>();
   let top = 0;
   let part: Widget[] = [];
   const close = () => {
+    if (isEditing && part.length === 0 && tops.length > 1) {
+      empty.push({ x: 0, y: top, width: columns, height: 1 });
+      top += 1;
+      return;
+    }
     const packed = pack(part, columns);
     for (const [id, place] of packed.places) {
       places.set(id, { ...place, y: place.y + top });
@@ -38,6 +49,7 @@ export function placesOf(widgets: Widget[], columns: number): { places: Map<stri
   for (const widget of widgets) {
     if (widget.kind === "heading") {
       close();
+      tops.push(top);
       places.set(widget.id, { x: 0, y: top, width: columns, height: HEADING_ROWS });
       top += HEADING_ROWS;
     } else {
@@ -45,7 +57,7 @@ export function placesOf(widgets: Widget[], columns: number): { places: Map<stri
     }
   }
   close();
-  return { places, rows: top };
+  return { places, empty, tops, rows: top };
 }
 
 function pack(widgets: Widget[], columns: number) {

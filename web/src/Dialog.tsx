@@ -37,6 +37,7 @@ type ConfirmProps = {
   title: string;
   text: string;
   action: string;
+  isDanger?: boolean;
   busy?: boolean;
   problem?: string;
   onConfirm: () => void;
@@ -44,7 +45,7 @@ type ConfirmProps = {
 };
 
 /** Asks before something that cannot be taken back. */
-export function Confirm({ title, text, action, busy, problem, onConfirm, onClose }: ConfirmProps) {
+export function Confirm({ title, text, action, isDanger, busy, problem, onConfirm, onClose }: ConfirmProps) {
   return (
     <Dialog label={title} onClose={onClose}>
       <h2>{title}</h2>
@@ -56,7 +57,7 @@ export function Confirm({ title, text, action, busy, problem, onConfirm, onClose
         <button type="button" className="push" onClick={onClose}>
           {t("Cancel")}
         </button>
-        <button type="button" className="push push-main" disabled={busy} onClick={onConfirm}>
+        <button type="button" className={isDanger ? "push push-danger" : "push push-main"} disabled={busy} onClick={onConfirm}>
           {action}
         </button>
       </div>

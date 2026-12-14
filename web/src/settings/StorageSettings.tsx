@@ -104,6 +104,7 @@ export function StorageSettings() {
           title={removing.place.name}
           text={t("Stored data is not deleted.")}
           action={t("Remove")}
+          isDanger
           busy={busy}
           onClose={() => setRemoving(undefined)}
           onConfirm={() =>

@@ -4,6 +4,9 @@
 !crates
 !catalog.json
 !web
+!LICENSE-MIT
+!LICENSE-APACHE
+!scripts/install.sh
 **/target
 **/node_modules
 **/dist

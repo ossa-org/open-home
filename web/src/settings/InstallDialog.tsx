@@ -34,7 +34,7 @@ export function InstallDialog({ found, onClose }: { found: Found; onClose: () =>
   return (
     <Dialog label={manifest.name} onClose={busy ? () => {} : onClose}>
       <h2>{manifest.name}</h2>
-      <p>{installed ? `${installed} → ${manifest.version}` : t("Version {{version}}", { version: manifest.version })}</p>
+      <p>{installed && installed !== manifest.version ? `${installed} → ${manifest.version}` : t("Version {{version}}", { version: manifest.version })}</p>
       {manifest.description && <p>{manifest.description}</p>}
       {!installed &&
         (places ? (

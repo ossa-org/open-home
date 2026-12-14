@@ -23,3 +23,8 @@ export function FileButton({ className = "push", accept, disabled, onFile, child
     </label>
   );
 }
+
+/** A button that asks for the package of a plugin. */
+export function PackageButton(props: Pick<FileButtonProps, "disabled" | "onFile" | "children">) {
+  return <FileButton className="line line-action" accept=".gz,.tgz,application/gzip" {...props} />;
+}

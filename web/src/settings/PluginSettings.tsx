@@ -4,7 +4,9 @@ import { useLoad, useWork } from "../hooks";
 import { to } from "../router";
 import { Skeleton } from "../Skeleton";
 import type { Found, Offer, Plugin } from "../types";
-import { FileButton } from "./FileButton";
+import { PluginIcon } from "../PluginIcon";
+import { PackageButton } from "./FileButton";
+import { FileDrop } from "./FileDrop";
 import { tellProblem } from "../Toasts";
 import { Group } from "./Group";
 import { InstallDialog } from "./InstallDialog";
@@ -28,8 +30,11 @@ export function PluginSettings() {
     void run(async () => setFound(await ask<Found>("POST", "packages", { source: at })));
   };
 
+  const take = (file: File) => void run(async () => setFound(await upload<Found>("packages/file", file)));
+
   return (
     <>
+      <FileDrop disabled={busy || found !== undefined} onFile={take} />
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -50,14 +55,9 @@ export function PluginSettings() {
             onChange={(event) => setSource(event.target.value)}
           />
           <div className="line-pair">
-            <FileButton
-              className="line line-action"
-              accept=".gz,.tgz,application/gzip"
-              disabled={busy}
-              onFile={(file) => void run(async () => setFound(await upload<Found>("packages/file", file)))}
-            >
+            <PackageButton disabled={busy} onFile={take}>
               {t("Choose file")}
-            </FileButton>
+            </PackageButton>
             <button type="submit" className="line line-action" disabled={busy}>
               {busy && sought === source ? t("Checking") : t("Get")}
             </button>
@@ -71,6 +71,7 @@ export function PluginSettings() {
             const hasNews = plugin.update !== null && health.tone !== "warning";
             return (
               <a key={plugin.manifest.id} className="line line-open" {...to(`/settings/plugins/${plugin.manifest.id}`)}>
+                <PluginIcon plugin={plugin.manifest.id} />
                 <strong>{plugin.manifest.name}</strong>
                 <span className="status" data-tone={hasNews ? "active" : health.tone}>
                   {hasNews ? t("Update available") : health.text}

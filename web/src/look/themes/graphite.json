@@ -8,6 +8,7 @@
     "menu": "#ffffff",
     "accent": "#000000",
     "signal": "#c2410c",
+    "danger": "#c81e1e",
     "active": "#0a6ede",
     "energy": "#1f9d3a"
   },
@@ -19,6 +20,7 @@
     "menu": "#2c2c2c",
     "accent": "#ffffff",
     "signal": "#ff9f0a",
+    "danger": "#ff6961",
     "active": "#409cff",
     "energy": "#32d74b"
   }

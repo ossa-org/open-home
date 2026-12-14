@@ -88,8 +88,8 @@ describe("a board", () => {
   });
 
   it("offers the widgets of plugins, and the ones that fit what there is", () => {
-    expect(offersOf(home(robot, lamp)).map(({ title }) => title)).toEqual(["Map", "Component", "Button", "Value", "Heading"]);
-    expect(offersOf(home()).map(({ title }) => title)).toEqual(["Heading"]);
+    expect(offersOf(home(robot, lamp)).map(({ title }) => title)).toEqual(["Map", "Component", "Button", "Value", "Group"]);
+    expect(offersOf(home()).map(({ title }) => title)).toEqual(["Group"]);
   });
 
   it("tells a page of a plugin what was chosen", () => {

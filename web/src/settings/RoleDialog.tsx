@@ -88,7 +88,7 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
               </select>
               <button
                 type="button"
-                className="step-remove"
+                className="step-remove danger"
                 onClick={() => setGrants((before) => before.filter((_, index) => index !== at))}
               >
                 {t("Remove")}
@@ -106,7 +106,7 @@ export function RoleDialog({ role, onClose }: { role?: Role; onClose: () => void
           {role ? (
             <button
               type="button"
-              className="push"
+              className="push danger"
               disabled={busy}
               onClick={() => void finish(() => ask("DELETE", `roles/${role.id}`))}
             >

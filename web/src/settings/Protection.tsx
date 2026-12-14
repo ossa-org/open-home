@@ -95,6 +95,7 @@ export function Protection({ me }: { me: Me }) {
         <PasswordCheck
           title={t("Two-step sign-in")}
           action={t("Turn off")}
+          isDanger
           name={me.name}
           onClose={close}
           onCheck={async (password) => {
@@ -134,6 +135,7 @@ export function Protection({ me }: { me: Me }) {
           title={t("Remove {{name}}?", { name: t("Passkey on {{name}}", { name: open.name }) })}
           text={t("It no longer signs in here. Delete it on the device too.")}
           action={t("Remove")}
+          isDanger
           name={me.name}
           onClose={close}
           onCheck={async (password) => {
