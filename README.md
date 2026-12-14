@@ -75,7 +75,7 @@ The container can be stopped at any time, also in the middle of an install or an
 
 | Plugin | Devices | State |
 | --- | --- | --- |
-| [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog. It has no release yet, so it has to be [built and uploaded](#adding-a-plugin) |
+| [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog, for x86_64 and ARM with 64 bits |
 
 An app like this also runs on its own, without Open Home.
 
@@ -110,14 +110,6 @@ Things to know:
 ### Adding a plugin
 
 Choose **Add plugin** and take one from the catalog, paste the address of its repository, or upload a package as a file. The first two need a release of the plugin.
-
-Until Open Robot has one, build its package on the machine Open Home runs on, and upload the `.tar.gz` from the folder `package`:
-
-```bash
-git clone https://github.com/ossa-org/open-robot.git
-cd open-robot
-docker build -f crates/plugin/Dockerfile --output type=local,dest=package .
-```
 
 Open Home checks that it fits this version and your machine before you can install it, and takes it away again when it does not run. Its database and backup place can be chosen there, or changed later. A plugin is somebody else's code inside your network, so install only what you trust.
 
