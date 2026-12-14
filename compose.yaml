@@ -1,7 +1,7 @@
 services:
   open-home:
     build: .
-    image: open-home
+    image: ghcr.io/ossa-org/open-home
     restart: unless-stopped
     network_mode: host
     volumes:

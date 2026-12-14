@@ -23,10 +23,13 @@ cargo test --locked --workspace
 pnpm -C web exec tsc --noEmit
 pnpm -C web test
 docker compose build
+scripts/smoke.sh ghcr.io/ossa-org/open-home
 apph check
 ```
 
 The SDK comes from a tag of its repository. To try a change of the SDK first, add `--config 'patch."https://github.com/ossa-org/open-home-sdk".open-home-protocol.path="../open-home-sdk/crates/protocol"'` to a Cargo command, one for each crate.
+
+A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image for x86_64 and ARM, and drafts a release.
 
 ## Rules
 
