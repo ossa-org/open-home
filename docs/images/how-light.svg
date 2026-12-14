@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" text-anchor="middle">
+  <title>Open Home stands between you and your plugins, inside your network</title>
+  <rect width="1200" height="420" rx="24" fill="#FF5C28"/>
+  <text x="600" y="52" font-size="20" fill="#2B0B02">Your home network</text>
+  <g fill="#2B0B02">
+    <path fill-rule="evenodd" d="M188 116H252A18 18 0 0 1 270 134V246A18 18 0 0 1 252 264H188A18 18 0 0 1 170 246V134A18 18 0 0 1 188 116ZM186 136V226H254V136ZM220 236A9 9 0 1 0 220 254A9 9 0 1 0 220 236Z"/>
+    <rect x="196" y="146" width="48" height="20" rx="6"/><rect x="196" y="171" width="48" height="20" rx="6"/><rect x="196" y="196" width="48" height="20" rx="6"/>
+    <path fill-rule="evenodd" d="M920 116H1040A12 12 0 0 1 1052 128V148A12 12 0 0 1 1040 160H920A12 12 0 0 1 908 148V128A12 12 0 0 1 920 116ZM980 129A9 9 0 1 0 980 147A9 9 0 1 0 980 129Z"/>
+    <path fill-rule="evenodd" d="M920 168H1040A12 12 0 0 1 1052 180V200A12 12 0 0 1 1040 212H920A12 12 0 0 1 908 200V180A12 12 0 0 1 920 168ZM980 181A9 9 0 1 0 980 199A9 9 0 1 0 980 181Z"/>
+    <path fill-rule="evenodd" d="M920 220H1040A12 12 0 0 1 1052 232V252A12 12 0 0 1 1040 264H920A12 12 0 0 1 908 252V232A12 12 0 0 1 920 220ZM980 233A9 9 0 1 0 980 251A9 9 0 1 0 980 233Z"/>
+  </g>
+  <g transform="translate(496 82) scale(.8667)" fill="#2B0B02"><path fill-rule="evenodd" d="M134 16L204 72C214 80 218 88 218 100V200C218 220 208 230 188 230H180V214A60 52 0 0 0 60 214V230H52C32 230 22 220 22 200V100C22 88 26 80 36 72L106 16C115 9 125 9 134 16ZM120 80A31 31 0 1 0 120 142A31 31 0 1 0 120 80Z"/></g>
+  <g fill="none" stroke="#2B0B02" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M310 164H466"/><path d="M452 150L466 164L452 178"/><path d="M470 216H314"/><path d="M328 202L314 216L328 230"/><path d="M890 164H734"/><path d="M748 150L734 164L748 178"/><path d="M730 216H886"/><path d="M872 202L886 216L872 230"/>
+  </g>
+  <g font-size="26" font-weight="700" fill="#2B0B02"><text x="220" y="330">You</text><text x="600" y="330">Open Home</text><text x="980" y="330">Plugins</text></g>
+  <g font-size="20" fill="#2B0B02"><text x="220" y="362">A phone or a browser</text><text x="600" y="362">Checks who may do what</text><text x="980" y="362">Speak to your devices</text></g>
+</svg>
