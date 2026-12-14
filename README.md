@@ -232,5 +232,5 @@ at your option. SPDX: `MIT OR Apache-2.0`.
 Everyone who has changed something here. A report about a device or a plugin counts just as much.
 
 <a href="https://github.com/ossa-org/open-home/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=ossa-org/open-home&max=100&columns=12" alt="The people who have contributed to Open Home">
+  <img src="https://contrib.rocks/image?repo=ossa-org/open-home&columns=12&max=100" alt="The people who have contributed to Open Home">
 </a>
