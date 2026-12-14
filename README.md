@@ -1,10 +1,11 @@
 <div align="center">
 
-<img src="docs/images/logo.svg" width="112" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.svg">
+  <img src="docs/images/banner-light.svg" width="100%" alt="Open Home. The things in your home, in one place. A lamp, a speaker, a robot and a thermostat let go of lines that lead far away, and connect to the Open Home mark, a house with a person in it, instead.">
+</picture>
 
-# Open Home
-
-The things in your home, in one place, on your own machine. No account, no cloud.
+On your own machine. No account, no cloud.
 
 [![CI](https://github.com/ossa-org/open-home/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ossa-org/open-home/actions/workflows/ci.yml)
 [![Licence](https://img.shields.io/badge/Licence-MIT%20or%20Apache--2.0-555?labelColor=333)](#license)
@@ -74,7 +75,7 @@ To write a plugin, start with the [SDK](https://github.com/ossa-org/open-home-sd
 
 ## Getting started
 
-There is no release of Open Home yet, so Docker builds it from this repository the first time. On Linux:
+There is no release of Open Home yet, so Docker builds it from this repository the first time. It runs on x86_64, ARM with 64 or 32 bits, such as a Raspberry Pi, and RISC-V:
 
 ```bash
 git clone https://github.com/ossa-org/open-home.git
@@ -82,13 +83,13 @@ cd open-home
 docker compose up -d
 ```
 
-On macOS and Windows the last line is:
+On Linux, let plugins find devices by themselves, by putting the container straight on your network:
 
 ```bash
-docker compose -f compose.yaml -f compose.desktop.yaml up -d
+docker compose -f compose.yaml -f compose.linux.yaml up -d
 ```
 
-Docker keeps broadcasts of your network away from a container there. Plugins then do not find devices by themselves, and you type the address of the device.
+Without it, and on macOS and Windows, you type the address of a device. Docker keeps broadcasts of your network away from a container there.
 
 Open `http://<address of the machine>:8080`, choose a name and a password, and you are in.
 
@@ -115,6 +116,7 @@ Open Home checks that it fits this version and your machine before you can insta
 
 | Setting | What it does |
 | --- | --- |
+| `OPEN_HOME_PORT` | The port of the portal, `8080` by default. This one goes into `.env` |
 | `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8080` in the container |
 | `OPEN_HOME_DATABASE` | `postgres://...` for the portal's own data instead of the SQLite file |
 | `OPEN_HOME_BACKUPS` | The folder of the first backup place, `/backups` in the container |
@@ -141,7 +143,7 @@ Make a backup first. An older version may not read the data of a newer one.
 docker compose -f compose.yaml -f compose.postgres.yaml up -d
 ```
 
-This one is for Linux. On macOS and Windows, add a Postgres server under **Settings, Storage** instead.
+On Linux, `-f compose.linux.yaml` goes with it as well. A Postgres server you already have is added under **Settings, Storage** instead.
 
 Each plugin can be moved to a database added there, and back.
 

@@ -3,7 +3,8 @@ services:
     build: .
     image: ghcr.io/ossa-org/open-home:${OPEN_HOME_TAG:-latest}
     restart: unless-stopped
-    network_mode: host
+    ports:
+      - ${OPEN_HOME_PORT:-8080}:8080
     volumes:
       - data:/data
       - backups:/backups
