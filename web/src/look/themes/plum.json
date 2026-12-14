@@ -1,0 +1,25 @@
+{
+  "name": "Plum",
+  "light": {
+    "ink": "#2a1427",
+    "paper": "#fcf8fb",
+    "tile": "#f4eaf2",
+    "side": "#f8f1f6",
+    "menu": "#fffdff",
+    "accent": "#872c76",
+    "signal": "#b23a1b",
+    "active": "#5254c4",
+    "energy": "#2d7f50"
+  },
+  "dark": {
+    "ink": "#f8ebf6",
+    "paper": "#1a121a",
+    "tile": "#281c28",
+    "side": "#140d14",
+    "menu": "#342534",
+    "accent": "#efa6e1",
+    "signal": "#ffab76",
+    "active": "#a3adff",
+    "energy": "#74d79b"
+  }
+}

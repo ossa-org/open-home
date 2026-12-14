@@ -10,6 +10,7 @@ import { actionsOf, rowsOf, startOf, statusOf } from "./describe";
 import { Disc } from "./Disc";
 import { call } from "./store";
 import type { ActionMeaning } from "./words";
+import { t } from "../i18n";
 
 export const ICONS = { start: Play, pause: Pause, stop: Square, home: House };
 
@@ -104,7 +105,7 @@ export function ThingSheet({ shown, hasView, onClose }: SheetProps) {
       )}
       <div className="dialog-actions">
         <button type="button" className="push" onClick={onClose}>
-          Close
+          {t("Close")}
         </button>
         {hasView && (
           <button
@@ -112,7 +113,7 @@ export function ThingSheet({ shown, hasView, onClose }: SheetProps) {
             className="push push-main"
             onClick={() => go(`/open/${plugin}/${encodeURIComponent(thing.id)}`)}
           >
-            Open
+            {t("Open")}
           </button>
         )}
       </div>
@@ -144,7 +145,7 @@ function ActionForm({ shown, name, action, onClose }: ActionFormProps) {
       </p>
       <div className="dialog-actions">
         <button type="button" className="push" onClick={onClose}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="push push-main" disabled={busy} onClick={() => void send()}>
           {action.title}

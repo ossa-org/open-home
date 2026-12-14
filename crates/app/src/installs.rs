@@ -86,14 +86,7 @@ impl Portal {
         }
     }
 
-    /// Looks for a newer version of an installed plugin.
-    pub async fn look_for_update(&self, id: &PluginId) -> Outcome<Option<Unpacked>> {
-        let record = self.record(id)?;
-        let found = self.newest(&record).await?;
-        Ok((found.manifest.version != record.manifest.version).then_some(found))
-    }
-
-    async fn newest(&self, record: &PluginRecord) -> Outcome<Unpacked> {
+    pub(crate) async fn newest(&self, record: &PluginRecord) -> Outcome<Unpacked> {
         let source = record
             .source
             .as_deref()
@@ -132,7 +125,11 @@ impl Portal {
         Ok(id)
     }
 
-    async fn arrival_of(&self, unpacked: Unpacked, choices: Choices) -> Outcome<Unfinished> {
+    pub(crate) async fn arrival_of(
+        &self,
+        unpacked: Unpacked,
+        choices: Choices,
+    ) -> Outcome<Unfinished> {
         self.check(&choices).await?;
         let mut taken: Vec<_> = self.plugins.all().iter().map(|one| one.user).collect();
         taken.extend(self.unfinished.all().iter().map(|work| work.next.user));
@@ -304,6 +301,7 @@ impl Portal {
         self.hub.forget(id);
         self.supervisor.forget(id);
         self.meter.forget(id);
+        self.updates.forget(id);
         self.unfinished.remove(&to_key(id)).await
     }
 

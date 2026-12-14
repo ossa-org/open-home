@@ -42,11 +42,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=server /open-home /usr/local/bin/open-home
 COPY --from=web /web/dist /usr/share/open-home
-ENV OPEN_HOME_ADDRESS=0.0.0.0:8080 \
+ENV OPEN_HOME_ADDRESS=0.0.0.0:8443 \
     OPEN_HOME_DATA=/data \
     OPEN_HOME_BACKUPS=/backups \
     OPEN_HOME_SOCKETS=/run/open-home \
     OPEN_HOME_WEB=/usr/share/open-home
 VOLUME ["/data", "/backups"]
-EXPOSE 8080
+EXPOSE 8443
 ENTRYPOINT ["tini", "--", "open-home"]

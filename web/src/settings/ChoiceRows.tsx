@@ -1,5 +1,6 @@
 import type { Choices, Every, Places } from "../types";
 import { EVERY } from "./words";
+import { t } from "../i18n";
 
 type ChoiceRowsProps = {
   places: Places;
@@ -13,7 +14,7 @@ export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsPr
   return (
     <div className="rows">
       <label className="row">
-        <span>Database</span>
+        <span>{t("Database")}</span>
         <select
           disabled={disabled}
           value={choices.database}
@@ -27,7 +28,7 @@ export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsPr
         </select>
       </label>
       <label className="row">
-        <span>Backup location</span>
+        <span>{t("Backup location")}</span>
         <select
           disabled={disabled}
           value={choices.backupPlace}
@@ -41,7 +42,7 @@ export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsPr
         </select>
       </label>
       <label className="row">
-        <span>Schedule</span>
+        <span>{t("Schedule")}</span>
         <select
           disabled={disabled}
           value={choices.backupEvery}
@@ -49,13 +50,13 @@ export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsPr
         >
           {EVERY.map(([every, name]) => (
             <option key={every} value={every}>
-              {name}
+              {t(name)}
             </option>
           ))}
         </select>
       </label>
       <label className="row">
-        <span>Keep</span>
+        <span>{t("Keep")}</span>
         <select
           disabled={disabled}
           value={choices.backupsKept}
@@ -65,7 +66,7 @@ export function ChoiceRows({ places, choices, disabled, onChange }: ChoiceRowsPr
             .sort((left, right) => left - right)
             .map((count) => (
               <option key={count} value={count}>
-                {count} backups
+                {t("{{count}} backups", { count })}
               </option>
             ))}
         </select>

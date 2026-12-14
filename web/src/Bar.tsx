@@ -2,6 +2,7 @@ import { ChevronLeft, CircleUserRound, PanelLeft } from "lucide-react";
 import type { ReactNode } from "react";
 import { to } from "./router";
 import { useSidebar } from "./sidebar";
+import { t } from "./i18n";
 
 type BarProps = { title: ReactNode; left?: ReactNode; right?: ReactNode; back?: string };
 
@@ -16,16 +17,16 @@ export function Bar({ title, left, right, back }: BarProps) {
       <div className="bar-side">
         {left ||
           (back ? (
-            <a className="tool" aria-label="Back" title="Back" {...to(back)}>
+            <a className="tool" aria-label={t("Back")} title={t("Back")} {...to(back)}>
               <ChevronLeft size={20} />
             </a>
           ) : (
             <button
               type="button"
               className="tool"
-              aria-label="Toggle sidebar"
+              aria-label={t("Toggle sidebar")}
               aria-expanded={isOpen}
-              title="Toggle sidebar"
+              title={t("Toggle sidebar")}
               onClick={toggle}
             >
               <PanelLeft size={18} />
@@ -35,7 +36,7 @@ export function Bar({ title, left, right, back }: BarProps) {
       <h1>{title}</h1>
       <div className="bar-side">
         {right || (
-          <a className="tool" aria-label="Your account" title="Your account" {...to("/settings/account")}>
+          <a className="tool" aria-label={t("Your account")} title={t("Your account")} {...to("/settings/account")}>
             <CircleUserRound size={19} />
           </a>
         )}

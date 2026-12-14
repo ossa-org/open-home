@@ -1,24 +1,29 @@
 import { useState, type FormEvent } from "react";
 import { ask } from "../api";
 import { Confirm, Dialog } from "../Dialog";
+import { NewPassword } from "../door/NewPassword";
 import { useLoad, useWork } from "../hooks";
+import { Skeleton } from "../Skeleton";
 import type { Me, Person, Role } from "../types";
 import { Group } from "./Group";
 import { RoleDialog } from "./RoleDialog";
+import { roleName } from "./words";
+import { t } from "../i18n";
 
 const ADMINISTRATOR = "administrator";
 
 export function PeopleSettings({ me }: { me: Me }) {
-  const { value: people, reload } = useLoad<Person[]>("people");
-  const { value: roles, reload: reloadRoles } = useLoad<Role[]>("roles");
+  const { value: people, problem: noPeople } = useLoad<Person[]>("people");
+  const { value: roles, problem: noRoles } = useLoad<Role[]>("roles");
   const [isAdding, setAdding] = useState(false);
   const [person, setPerson] = useState<Person>();
   const [role, setRole] = useState<Role | "new">();
-  const nameOf = (id: string) => roles?.find((one) => one.id === id)?.name ?? "";
+  const nameOf = (id: string) => roles?.filter((one) => one.id === id).map(roleName)[0] ?? "";
 
   return (
     <>
-      <Group title="People">
+      <Group title={t("People")}>
+        {!people && <Skeleton problem={noPeople} />}
         {people?.map((one) => (
           <button key={one.id} type="button" className="line line-open" onClick={() => setPerson(one)}>
             <strong>{one.name}</strong>
@@ -26,34 +31,32 @@ export function PeopleSettings({ me }: { me: Me }) {
           </button>
         ))}
         <button type="button" className="line line-action" onClick={() => setAdding(true)}>
-          Add person
+          {t("Add person")}
         </button>
       </Group>
-      <Group title="Roles">
+      <Group title={t("Roles")}>
+        {!roles && <Skeleton problem={noRoles} rows={3} />}
         {roles?.map((one) =>
           one.id === ADMINISTRATOR ? (
             <div key={one.id} className="line">
-              <strong>{one.name}</strong>
-              <span>Full access</span>
+              <strong>{roleName(one)}</strong>
+              <span>{t("Full access")}</span>
             </div>
           ) : (
             <button key={one.id} type="button" className="line line-open" onClick={() => setRole(one)}>
-              <strong>{one.name}</strong>
-              <span>{one.grants.length === 1 ? "1 rule" : `${one.grants.length} rules`}</span>
+              <strong>{roleName(one)}</strong>
+              <span>{t("{{count}} rules", { count: one.grants.length })}</span>
             </button>
           ),
         )}
         <button type="button" className="line line-action" onClick={() => setRole("new")}>
-          Add role
+          {t("Add role")}
         </button>
       </Group>
       {isAdding && roles && (
         <AddPerson
           roles={roles}
-          onClose={() => {
-            setAdding(false);
-            void reload();
-          }}
+          onClose={() => setAdding(false)}
         />
       )}
       {person && roles && (
@@ -61,19 +64,13 @@ export function PeopleSettings({ me }: { me: Me }) {
           person={person}
           roles={roles}
           isMe={person.id === me.id}
-          onClose={() => {
-            setPerson(undefined);
-            void reload();
-          }}
+          onClose={() => setPerson(undefined)}
         />
       )}
       {role && (
         <RoleDialog
           role={role === "new" ? undefined : role}
-          onClose={() => {
-            setRole(undefined);
-            void reloadRoles();
-          }}
+          onClose={() => setRole(undefined)}
         />
       )}
     </>
@@ -84,7 +81,7 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState(roles.find((one) => one.id !== ADMINISTRATOR)?.id ?? ADMINISTRATOR);
-  const { busy, problem, run } = useWork();
+  const { busy, problem, run, clear } = useWork();
 
   const add = async (event: FormEvent) => {
     event.preventDefault();
@@ -94,37 +91,27 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
   };
 
   return (
-    <Dialog label="Add person" onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void add(event)}>
-        <h2>Add person</h2>
+    <Dialog label={t("Add person")} onClose={onClose}>
+      <form className="dialog-form" onSubmit={(event) => void add(event)} onChange={clear}>
+        <h2>{t("Add person")}</h2>
         <input
           className="field"
-          aria-label="Name"
-          placeholder="Name"
+          aria-label={t("Name")}
+          placeholder={t("Name")}
           autoComplete="off"
           required
           maxLength={40}
           value={name}
           onChange={(event) => setName(event.target.value)}
         />
-        <input
-          className="field"
-          type="password"
-          aria-label="Password"
-          placeholder="Password"
-          autoComplete="new-password"
-          required
-          minLength={8}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
+        <NewPassword label={t("Password")} name={name} value={password} onChange={setPassword} />
         <div className="rows">
           <label className="row">
-            <span>Role</span>
+            <span>{t("Role")}</span>
             <select value={role} onChange={(event) => setRole(event.target.value)}>
               {roles.map((one) => (
                 <option key={one.id} value={one.id}>
-                  {one.name}
+                  {roleName(one)}
                 </option>
               ))}
             </select>
@@ -135,10 +122,10 @@ function AddPerson({ roles, onClose }: { roles: Role[]; onClose: () => void }) {
         </p>
         <div className="dialog-actions">
           <button type="button" className="push" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="push push-main" disabled={busy}>
-            Add
+            {t("Add")}
           </button>
         </div>
       </form>
@@ -152,7 +139,7 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
   const [password, setPassword] = useState("");
   const [role, setRole] = useState(person.role);
   const [isRemoving, setRemoving] = useState(false);
-  const { busy, problem, run } = useWork();
+  const { busy, problem, run, clear } = useWork();
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
@@ -169,12 +156,18 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
     }
   };
 
+  const reset = async () => {
+    if (await run(() => ask("DELETE", `people/${person.id}/protection`))) {
+      onClose();
+    }
+  };
+
   if (isRemoving) {
     return (
       <Confirm
-        title={`Remove ${person.name}?`}
-        text="This account and its dashboards are deleted."
-        action="Remove"
+        title={t("Remove {{name}}?", { name: person.name })}
+        text={t("This account and its dashboards are deleted.")}
+        action={t("Remove")}
         busy={busy}
         problem={problem}
         onClose={() => setRemoving(false)}
@@ -186,39 +179,38 @@ function PersonDialog({ person, roles, isMe, onClose }: PersonDialogProps) {
   }
   return (
     <Dialog label={person.name} onClose={onClose}>
-      <form className="dialog-form" onSubmit={(event) => void save(event)}>
+      <form className="dialog-form" onSubmit={(event) => void save(event)} onChange={clear}>
         <h2>{person.name}</h2>
         <div className="rows">
           <label className="row">
-            <span>Role</span>
+            <span>{t("Role")}</span>
             <select value={role} onChange={(event) => setRole(event.target.value)}>
               {roles.map((one) => (
                 <option key={one.id} value={one.id}>
-                  {one.name}
+                  {roleName(one)}
                 </option>
               ))}
             </select>
           </label>
+          {person.guarded && (
+            <div className="row">
+              <span>{t("Two-step sign-in and passkeys")}</span>
+              <button type="button" className="line-get" disabled={busy} onClick={() => void reset()}>
+                {t("Reset")}
+              </button>
+            </div>
+          )}
         </div>
-        <input
-          className="field"
-          type="password"
-          aria-label="New password"
-          placeholder="New password"
-          autoComplete="new-password"
-          minLength={8}
-          value={password}
-          onChange={(event) => setPassword(event.target.value)}
-        />
+        <NewPassword label={t("New password")} name={person.name} value={password} required={false} onChange={setPassword} />
         <p className="problem" role="alert">
           {problem}
         </p>
         <div className="dialog-actions">
           <button type="button" className="push" disabled={isMe} onClick={() => setRemoving(true)}>
-            Remove
+            {t("Remove")}
           </button>
           <button type="submit" className="push push-main" disabled={busy}>
-            Save
+            {t("Save")}
           </button>
         </div>
       </form>

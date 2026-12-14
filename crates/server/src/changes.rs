@@ -24,11 +24,14 @@ fn event(name: &str, data: &impl Serialize) -> Event {
 }
 
 /// Tells a page about the things it may see, first all of them and then each that changes. What
-/// changes many times in a moment is told once.
+/// changes many times in a moment is told once. A proxy is asked to pass each on at once.
 pub async fn follow(
     State(server): State<Server>,
     Who(who): Who,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+) -> (
+    [(&'static str, &'static str); 1],
+    Sse<impl Stream<Item = Result<Event, Infallible>>>,
+) {
     let stream = async_stream::stream! {
         let mut signals = server.portal.hub.subscribe();
         let access = |who: &SignedIn| who.principal.access.clone();
@@ -72,7 +75,8 @@ pub async fn follow(
             }
         }
     };
-    Sse::new(stream).keep_alive(KeepAlive::default())
+    let stream = Sse::new(stream).keep_alive(KeepAlive::default());
+    ([("x-accel-buffering", "no")], stream)
 }
 
 fn at(shown: &open_home_app::Shown) -> ThingRef {

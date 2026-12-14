@@ -1,0 +1,25 @@
+{
+  "name": "Ember",
+  "light": {
+    "ink": "#24140c",
+    "paper": "#fcf8f5",
+    "tile": "#f4ebe5",
+    "side": "#f8f1ec",
+    "menu": "#fffdfb",
+    "accent": "#a63f10",
+    "signal": "#b4232f",
+    "active": "#23679f",
+    "energy": "#3b7d33"
+  },
+  "dark": {
+    "ink": "#f9ede5",
+    "paper": "#1a1310",
+    "tile": "#281e19",
+    "side": "#140e0b",
+    "menu": "#34281f",
+    "accent": "#ffac7c",
+    "signal": "#ff7b78",
+    "active": "#86b9ee",
+    "energy": "#86d480"
+  }
+}

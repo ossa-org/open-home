@@ -1,3 +1,4 @@
+import type { Look } from "./look";
 import type { ActionMeaning, Kind, Meaning } from "./things/words";
 
 export type Level = "view" | "control" | "manage";
@@ -74,9 +75,17 @@ export type Board = { id: string; name: string; widgets: Widget[] };
 
 export type Shown = { plugin: string; level: Level; thing: Thing };
 
-export type Me = { id: string; name: string; admin: boolean };
+export type Me = { id: string; name: string; admin: boolean; language: string | null; look: Look | null; hidden: Notice[]; weak: boolean; guarded: boolean };
 
-export type StateOfHome = { settled: boolean; version: string; me: Me | null };
+export type Notice = "password" | "protection";
+
+export type Passkey = { id: string; name: string; host: string; added: number; used: number | null };
+
+export type Certificate = { own: boolean; names: string[]; keys: string[]; until: number };
+
+export type Protection = { asksForCode: boolean; codesLeft: number; passkeys: Passkey[]; otherSessions: number };
+
+export type StateOfHome = { settled: boolean; passkeys: boolean; version: string | null; me: Me | null };
 
 export type AppLink = { id: string; name: string; view: boolean };
 
@@ -115,6 +124,7 @@ export type Health = {
 export type Plugin = Choices & {
   manifest: Manifest;
   source: string | null;
+  update: string | null;
   lastBackup: number | null;
   enabled: boolean;
   health: Health;
@@ -155,7 +165,7 @@ export type Places = {
   kindsOfBackupPlaces: string[];
 };
 
-export type Person = { id: string; name: string; role: string };
+export type Person = { id: string; name: string; role: string; guarded: boolean };
 
 export type Target =
   | { on: "everything" }

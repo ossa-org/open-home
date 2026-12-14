@@ -1,0 +1,25 @@
+{
+  "name": "Moss",
+  "light": {
+    "ink": "#171d0f",
+    "paper": "#f8f9f3",
+    "tile": "#ebeee0",
+    "side": "#f1f3e8",
+    "menu": "#fefffa",
+    "accent": "#48651c",
+    "signal": "#b04411",
+    "active": "#2a68ad",
+    "energy": "#39802b"
+  },
+  "dark": {
+    "ink": "#eef2e2",
+    "paper": "#151911",
+    "tile": "#20261a",
+    "side": "#10140d",
+    "menu": "#2a3222",
+    "accent": "#bdd682",
+    "signal": "#ffb067",
+    "active": "#83b9f5",
+    "energy": "#7ddb72"
+  }
+}

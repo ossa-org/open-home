@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { t } from "./i18n";
 
 type DialogProps = { label: string; onClose: () => void; children: ReactNode };
 
@@ -53,7 +54,7 @@ export function Confirm({ title, text, action, busy, problem, onConfirm, onClose
       </p>
       <div className="dialog-actions">
         <button type="button" className="push" onClick={onClose}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="push push-main" disabled={busy} onClick={onConfirm}>
           {action}

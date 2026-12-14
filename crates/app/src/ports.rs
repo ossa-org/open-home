@@ -52,6 +52,8 @@ pub struct Unpacked {
 pub trait Packages: Send + Sync {
     /// Gets the latest release of a repository for this system.
     async fn fetch(&self, source: &str) -> Outcome<Unpacked>;
+    /// The version of the latest release. Nothing is downloaded.
+    async fn latest(&self, source: &str) -> Outcome<String>;
     async fn unpack(&self, bytes: Vec<u8>) -> Outcome<Unpacked>;
     /// Puts an unpacked package in place. The one that was there can come back with `go_back`.
     async fn install(&self, ticket: &str, user: u32) -> Outcome<Manifest>;
@@ -111,4 +113,35 @@ pub struct Running {
     pub lines: mpsc::Receiver<String>,
     pub ended: tokio::sync::oneshot::Receiver<String>,
     pub stop: tokio::sync::oneshot::Sender<()>,
+}
+
+/// A certificate with the ones that vouch for it, and its key, both as PEM.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Certificate {
+    pub chain: String,
+    pub key: String,
+}
+
+impl std::fmt::Debug for Certificate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Certificate")
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a certificate says about itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CertificateFacts {
+    pub names: Vec<String>,
+    pub key: String,
+    pub until: i64,
+}
+
+/// Makes certificates and looks into those of others.
+pub trait Certifier: Send + Sync {
+    /// The best one first, and then one for who does not understand it.
+    fn make(&self) -> Outcome<Vec<Certificate>>;
+    /// Refuses one that could not be used now.
+    fn check(&self, certificate: &Certificate) -> Outcome<CertificateFacts>;
 }

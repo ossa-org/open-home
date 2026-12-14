@@ -1,12 +1,14 @@
 //! The outside world of the portal: databases, processes, packages and folders.
 
 mod catalog;
+mod certifier;
 mod databases;
 mod folder;
 mod packages;
 mod processes;
 
 pub use catalog::JsonCatalog;
+pub use certifier::OwnCertifier;
 pub use databases::{POSTGRES, PostgresEngine, SQLITE, SqliteEngine};
 pub use folder::{FOLDER, Folder};
 pub use packages::Releases;

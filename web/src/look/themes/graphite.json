@@ -1,0 +1,25 @@
+{
+  "name": "Graphite",
+  "light": {
+    "ink": "#000000",
+    "paper": "#ffffff",
+    "tile": "#f4f4f4",
+    "side": "#fafafa",
+    "menu": "#ffffff",
+    "accent": "#000000",
+    "signal": "#c2410c",
+    "active": "#0a6ede",
+    "energy": "#1f9d3a"
+  },
+  "dark": {
+    "ink": "#ffffff",
+    "paper": "#1e1e1e",
+    "tile": "#2a2a2a",
+    "side": "#191919",
+    "menu": "#2c2c2c",
+    "accent": "#ffffff",
+    "signal": "#ff9f0a",
+    "active": "#409cff",
+    "energy": "#32d74b"
+  }
+}

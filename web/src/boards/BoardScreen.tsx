@@ -1,43 +1,41 @@
 import { Check, Minus, PanelsTopLeft, Pencil, Plus } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { tellProblem } from "../Toasts";
 import { wordsOf } from "../api";
 import { Bar } from "../Bar";
 import { Dialog } from "../Dialog";
+import { useLoad } from "../hooks";
 import { Logo } from "../Logo";
 import { NameDialog } from "../NameDialog";
 import { go, to } from "../router";
 import { useThings } from "../things/store";
 import { ThingSheet } from "../things/ThingSheet";
-import type { Board, Me, Widget } from "../types";
+import type { AppLink, Board, Me, Widget } from "../types";
+import { NoticeBar } from "./NoticeBar";
+import { BoardSkeleton } from "./BoardSkeleton";
 import { GAP, gridOf, lengthOf, placesOf } from "./layout";
 import { useArrange } from "./useArrange";
-import { removeBoard, saveBoard, useBoards } from "./useBoards";
+import { useBoards } from "./useBoards";
 import { automatic, HOME, offersOf, titleOf } from "./widgets";
 import { WidgetFace } from "./WidgetFace";
 import { WidgetSheet } from "./WidgetSheet";
+import { t } from "../i18n";
 
-const PROBLEM_MS = 5000;
+const tell = (error: unknown) => tellProblem(wordsOf(error));
 
 type BoardScreenProps = { me: Me; id: string; startsEditing: boolean };
 
 /** A dashboard. Every change is saved at once, so leaving the page loses nothing. */
 export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
-  const { all, ready, connected } = useThings();
-  const { boards, isKept } = useBoards();
+  const { all, ready } = useThings();
+  const { boards, isKept, save: keep, remove } = useBoards();
+  const { value: apps } = useLoad<AppLink[]>("apps");
   const [editing, setEditing] = useState(startsEditing);
   const [moving, setMoving] = useState<Widget[]>();
   const [sheet, setSheet] = useState<"offers" | "name" | { widget: Widget; isNew: boolean }>();
   const [open, setOpen] = useState<string>();
-  const [problem, setProblem] = useState<string>();
   const made = useRef<{ key: string; widgets: Widget[] }>(undefined);
   const grid = useRef<HTMLDivElement>(null);
-  const timer = useRef(0);
-
-  const tell = (error: unknown) => {
-    setProblem(wordsOf(error));
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setProblem(undefined), PROBLEM_MS);
-  };
 
   const board = boards?.find((one) => one.id === id);
   const isAutomatic = id === HOME && !isKept(HOME);
@@ -46,6 +44,8 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
     made.current = { key: everything, widgets: automatic([...all.values()]) };
   }
   const widgets = moving ?? (isAutomatic ? made.current.widgets : (board?.widgets ?? []));
+
+  const isRead = ready && boards !== undefined;
 
   const [width, setWidth] = useState(0);
   const { columns, cell } = gridOf(width);
@@ -70,7 +70,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
 
   const save = (next: Partial<Board>) => {
     if (board) {
-      void saveBoard({ ...board, widgets, ...next }).catch(tell);
+      void keep({ ...board, widgets, ...next }).catch(tell);
     }
   };
   const { lifted, handlers } = useArrange({
@@ -117,7 +117,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
       <Bar
         title={
           editing ? (
-            <button type="button" className="bar-name" title="Rename" onClick={() => setSheet("name")}>
+            <button type="button" className="bar-name" title={t("Rename")} onClick={() => setSheet("name")}>
               {board?.name}
               <Pencil size={13} />
             </button>
@@ -127,7 +127,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         }
         left={
           editing && (
-            <button type="button" className="tool" aria-label="Add widget" title="Add widget" onClick={() => setSheet("offers")}>
+            <button type="button" className="tool" aria-label={t("Add widget")} title={t("Add widget")} onClick={() => setSheet("offers")}>
               <Plus size={20} />
             </button>
           )
@@ -135,21 +135,22 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         right={
           (all.size > 0 || widgets.length > 0) &&
           (editing ? (
-            <button type="button" className="tool" aria-label="Done" title="Done" onClick={finish}>
+            <button type="button" className="tool" aria-label={t("Done")} title={t("Done")} onClick={finish}>
               <Check size={20} />
             </button>
           ) : (
-            <button type="button" className="tool" aria-label="Edit dashboard" title="Edit dashboard" onClick={() => setEditing(true)}>
+            <button type="button" className="tool" aria-label={t("Edit dashboard")} title={t("Edit dashboard")} onClick={() => setEditing(true)}>
               <Pencil size={17} />
             </button>
           ))
         }
       />
+      {!editing && <NoticeBar me={me} />}
       <main className="home">
-        {ready && boards && widgets.length === 0 && (
+        {isRead && widgets.length === 0 && (
           <div className="welcome">
             {all.size === 0 ? <Logo size={72} /> : <PanelsTopLeft size={56} strokeWidth={1.25} />}
-            <p>{all.size > 0 ? "Empty dashboard" : me.admin ? "No plugins yet" : "Nothing shared with you yet"}</p>
+            {all.size === 0 && !me.admin && <p>{t("Nothing shared with you yet")}</p>}
             {all.size > 0 ? (
               <button
                 type="button"
@@ -159,19 +160,20 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                   setSheet("offers");
                 }}
               >
-                Add widget
+                {t("Add widget")}
               </button>
             ) : (
               me.admin && (
                 <a className="push push-main" {...to("/settings/plugins")}>
-                  Add plugin
+                  {apps?.length ? t("Add plugin") : t("Add first plugin")}
                 </a>
               )
             )}
           </div>
         )}
-        <div ref={grid} className="board" data-editing={editing} style={{ height: Math.max(0, lengthOf(rows, cell)) }}>
-          {width > 0 && widgets.map((widget) => (
+        <div ref={grid} className="board" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows, cell)) : undefined }}>
+          {width > 0 && !isRead && <BoardSkeleton width={width} />}
+          {width > 0 && isRead && widgets.map((widget) => (
             <div
               key={widget.id}
               className="widget"
@@ -194,13 +196,13 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                   <button
                     type="button"
                     className="widget-grip"
-                    aria-label={`Set up ${titleOf(widget, all)}. The arrow keys move it`}
+                    aria-label={t("Set up {{name}}. The arrow keys move it", { name: titleOf(widget, all) })}
                     {...handlers(widget.id)}
                   />
                   <button
                     type="button"
                     className="widget-remove"
-                    aria-label={`Remove ${titleOf(widget, all)}`}
+                    aria-label={t("Remove {{name}}", { name: titleOf(widget, all) })}
                     onClick={() => take(widget.id)}
                   >
                     <Minus size={14} strokeWidth={3} />
@@ -211,17 +213,12 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
           ))}
         </div>
       </main>
-      {(problem || !connected) && (
-        <p className="notice" role="alert">
-          {problem ?? "No connection. Retrying…"}
-        </p>
-      )}
       {shown && (
         <ThingSheet shown={shown} hasView={shown.thing.view !== undefined} onClose={() => setOpen(undefined)} />
       )}
       {sheet === "offers" && (
-        <Dialog label="Add widget" onClose={() => setSheet(undefined)}>
-          <h2>Add widget</h2>
+        <Dialog label={t("Add widget")} onClose={() => setSheet(undefined)}>
+          <h2>{t("Add widget")}</h2>
           <ul className="offers">
             {offersOf(all).map((offer) => (
               <li key={offer.key}>
@@ -233,23 +230,23 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
             ))}
           </ul>
           <button type="button" className="push push-wide" onClick={() => setSheet(undefined)}>
-            Cancel
+            {t("Cancel")}
           </button>
         </Dialog>
       )}
       {sheet === "name" && board && (
         <NameDialog
-          title="Dashboard"
-          action="Save"
+          title={t("Dashboard")}
+          action={t("Save")}
           name={board.name}
           remove={
             isAutomatic
               ? undefined
               : {
-                  label: id === HOME ? "Reset dashboard" : "Delete dashboard",
+                  label: id === HOME ? t("Reset dashboard") : t("Delete dashboard"),
                   onRemove: () => {
                     setSheet(undefined);
-                    void removeBoard(id).catch(tell);
+                    void remove(id).catch(tell);
                   },
                 }
           }

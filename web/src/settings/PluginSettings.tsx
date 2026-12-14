@@ -2,22 +2,24 @@ import { useState } from "react";
 import { ask, upload } from "../api";
 import { useLoad, useWork } from "../hooks";
 import { to } from "../router";
-import { Toast } from "../Toast";
+import { Skeleton } from "../Skeleton";
 import type { Found, Offer, Plugin } from "../types";
 import { FileButton } from "./FileButton";
+import { tellProblem } from "../Toasts";
 import { Group } from "./Group";
 import { InstallDialog } from "./InstallDialog";
 import { healthOf } from "./words";
+import { t } from "../i18n";
 
 const REFRESH_MS = 3000;
 
 export function PluginSettings() {
-  const { value: plugins, problem: loading, reload } = useLoad<Plugin[]>("plugins", REFRESH_MS);
-  const { value: offers } = useLoad<Offer[]>("catalog");
+  const { value: plugins, problem: loading } = useLoad<Plugin[]>("plugins", REFRESH_MS);
+  const { value: offers, problem: offline } = useLoad<Offer[]>("catalog");
   const [sought, setSought] = useState<string>();
   const [source, setSource] = useState("");
   const [found, setFound] = useState<Found>();
-  const { busy, problem, run } = useWork();
+  const { busy, run } = useWork(tellProblem);
 
   const fresh = plugins && offers?.filter((offer) => plugins.every(({ manifest }) => manifest.id !== offer.id));
 
@@ -28,51 +30,17 @@ export function PluginSettings() {
 
   return (
     <>
-      {plugins && plugins.length > 0 && (
-        <Group title="Installed">
-          {plugins.map((plugin) => {
-            const health = healthOf(plugin.health);
-            return (
-              <a key={plugin.manifest.id} className="line line-open" {...to(`/settings/plugins/${plugin.manifest.id}`)}>
-                <strong>{plugin.manifest.name}</strong>
-                <span className="status" data-tone={health.tone}>
-                  {health.text}
-                </span>
-              </a>
-            );
-          })}
-        </Group>
-      )}
-      <Group title="Catalog">
-        {fresh?.map((offer) => (
-          <button
-            key={offer.id}
-            type="button"
-            className="line"
-            aria-label={`Get ${offer.name}`}
-            disabled={busy}
-            onClick={() => look(offer.source)}
-          >
-            <span className="line-text">
-              <strong>{offer.name}</strong>
-              <span>{offer.description}</span>
-            </span>
-            <span className="line-get">{busy && sought === offer.source ? "Checking" : "Get"}</span>
-          </button>
-        ))}
-        {fresh?.length !== 0 || <p className="line line-empty">All plugins are installed</p>}
-      </Group>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           look(source);
         }}
       >
-        <Group title="Link or file">
+        <Group title={t("Link or file")}>
           <input
             className="line line-field"
             type="url"
-            aria-label="Address of a repository"
+            aria-label={t("Address of a repository")}
             placeholder="https://github.com/name/plugin"
             autoCapitalize="none"
             autoCorrect="off"
@@ -88,22 +56,54 @@ export function PluginSettings() {
               disabled={busy}
               onFile={(file) => void run(async () => setFound(await upload<Found>("packages/file", file)))}
             >
-              Choose file
+              {t("Choose file")}
             </FileButton>
             <button type="submit" className="line line-action" disabled={busy}>
-              {busy && sought === source ? "Checking" : "Get"}
+              {busy && sought === source ? t("Checking") : t("Get")}
             </button>
           </div>
         </Group>
       </form>
-      <Toast text={problem ?? loading} isProblem />
+      {plugins && plugins.length > 0 && (
+        <Group title={t("Installed")}>
+          {plugins.map((plugin) => {
+            const health = healthOf(plugin.health);
+            const hasNews = plugin.update !== null && health.tone !== "warning";
+            return (
+              <a key={plugin.manifest.id} className="line line-open" {...to(`/settings/plugins/${plugin.manifest.id}`)}>
+                <strong>{plugin.manifest.name}</strong>
+                <span className="status" data-tone={hasNews ? "active" : health.tone}>
+                  {hasNews ? t("Update available") : health.text}
+                </span>
+              </a>
+            );
+          })}
+        </Group>
+      )}
+      <Group title={t("Catalog")}>
+        {!fresh && <Skeleton problem={loading ?? offline} rows={2} isTall />}
+        {fresh?.map((offer) => (
+          <button
+            key={offer.id}
+            type="button"
+            className="line"
+            aria-label={t("Get {{name}}", { name: offer.name })}
+            disabled={busy}
+            onClick={() => look(offer.source)}
+          >
+            <span className="line-text">
+              <strong>{offer.name}</strong>
+              <span>{offer.description}</span>
+            </span>
+            <span className="line-get">{busy && sought === offer.source ? t("Checking") : t("Get")}</span>
+          </button>
+        ))}
+        {fresh?.length === 0 && <p className="line line-empty">{t("All plugins are installed")}</p>}
+      </Group>
       {found && (
         <InstallDialog
           found={found}
-          onClose={() => {
-            setFound(undefined);
-            void reload();
-          }}
+          onClose={() => setFound(undefined)}
         />
       )}
     </>

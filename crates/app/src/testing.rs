@@ -16,10 +16,47 @@ use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::ports::{
-    BackupPlace, Catalog, DatabaseEngine, Launch, Offer, Packages, Places, Runner, Running,
-    Unpacked,
+    BackupPlace, Catalog, Certificate, CertificateFacts, Certifier, DatabaseEngine, Launch, Offer,
+    Packages, Places, Runner, Running, Unpacked,
 };
 use crate::{Choices, Outcome, Place, Portal, PortalParts, Secrets, SignedIn, missing, stored};
+
+/// Makes certificates that are a name and the moment they end.
+#[derive(Debug, Default)]
+pub struct Printer(std::sync::atomic::AtomicU32);
+
+impl Printer {
+    pub fn certificate(name: &str, seconds: i64) -> Certificate {
+        Certificate {
+            chain: name.to_owned(),
+            key: (crate::now() + seconds).to_string(),
+        }
+    }
+}
+
+impl Certifier for Printer {
+    fn make(&self) -> Outcome<Vec<Certificate>> {
+        let number = self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let year = 365 * 24 * 60 * 60;
+        let names = ["best", "other"].map(|name| format!("{name} {number}"));
+        Ok(names
+            .iter()
+            .map(|name| Self::certificate(name, year))
+            .collect())
+    }
+
+    fn check(&self, certificate: &Certificate) -> Outcome<CertificateFacts> {
+        let until = certificate.key.parse().map_err(Failure::failed)?;
+        if until < crate::now() {
+            return Err(crate::invalid("this certificate has ended"));
+        }
+        Ok(CertificateFacts {
+            names: vec![certificate.chain.clone()],
+            key: "test".to_owned(),
+            until,
+        })
+    }
+}
 
 #[derive(Default)]
 pub struct Memory(Mutex<HashMap<String, Arc<MemoryDocuments>>>);
@@ -123,6 +160,7 @@ impl BackupPlace for Drawer {
 pub struct Shop {
     pub offers: Mutex<Vec<Offer>>,
     pub installed: Mutex<HashMap<PluginId, Vec<Manifest>>>,
+    pub latest: Mutex<Option<String>>,
 }
 
 pub fn manifest(id: &str, version: &str) -> Manifest {
@@ -146,6 +184,11 @@ impl Packages for Shop {
             source: Some(source.to_owned()),
             ..unpacked
         })
+    }
+
+    async fn latest(&self, _: &str) -> Outcome<String> {
+        let latest = self.latest.lock().expect("latest").clone();
+        latest.ok_or_else(|| missing("no release"))
     }
 
     async fn unpack(&self, _: Vec<u8>) -> Outcome<Unpacked> {
@@ -342,6 +385,8 @@ impl Runner for Tasks {
     }
 }
 
+pub const PASSWORD: &str = "correct horse battery";
+
 pub struct Bench {
     pub portal: Portal,
     pub engine: Arc<MemoryEngine>,
@@ -377,6 +422,7 @@ async fn put_together(
         packages: shop.clone(),
         catalog: shop.clone(),
         runner: tasks.clone(),
+        certifier: Arc::new(Printer::default()),
         secrets: Secrets::new(&[1; 32]),
         database: own("memory"),
         backups: own("drawer"),
@@ -403,11 +449,11 @@ impl Bench {
         let token = self
             .portal
             .people
-            .settle_in("Ala", "password".to_owned())
+            .settle_in("Ala", PASSWORD.to_owned(), None)
             .await;
         self.portal
             .people
-            .recognize(&token.expect("token"))
+            .recognize(&token.expect("token").session)
             .expect("session")
     }
 

@@ -1,3 +1,4 @@
+import { heard, locale, t } from "../i18n";
 import type { ActionSpec, Level, Property, Schema, Shown, Thing } from "../types";
 import { TONES, type Meaning, type Tone } from "./words";
 
@@ -8,14 +9,14 @@ export const reaches = (has: Level, needs: Level) => LEVELS.indexOf(has) >= LEVE
 /** Turns a name from a program into a label: `cleaningTime` and `cleaning-time` both read well. */
 export function labelOf(name: string, title?: string): string {
   if (title) {
-    return title;
+    return heard(title);
   }
   const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[-_.:]+/g, " ")
     .trim()
     .toLowerCase();
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return heard(words.charAt(0).toUpperCase() + words.slice(1));
 }
 
 export type Choice = { value: unknown; title: string };
@@ -103,10 +104,10 @@ export function wordsFor(value: unknown, property: Pick<Property, "unit" | "type
     return "–";
   }
   if (typeof value === "boolean") {
-    return value ? "Yes" : "No";
+    return value ? t("Yes") : t("No");
   }
   if (typeof value === "number") {
-    const text = value.toLocaleString(undefined, { maximumFractionDigits: 1 });
+    const text = value.toLocaleString(locale(), { maximumFractionDigits: 1 });
     const { unit } = property;
     return unit ? (/^[%°]/.test(unit) ? `${text}${unit}` : `${text} ${unit}`) : text;
   }
@@ -125,9 +126,9 @@ export function meaning(thing: Thing, means: Meaning) {
 
 /** What can be asked of a thing now, by somebody with this level. */
 export function actionsOf({ thing, level }: Shown): [string, ActionSpec][] {
-  return Object.entries(thing.actions ?? {}).filter(([, action]) =>
-    reaches(level, action.level ?? "control"),
-  );
+  return Object.entries(thing.actions ?? {})
+    .filter(([, action]) => reaches(level, action.level ?? "control"))
+    .map(([name, action]) => [name, { ...action, title: heard(action.title) }]);
 }
 
 const ORDER: (Meaning | undefined)[] = ["on-off", "level", "color-temperature", "color"];
@@ -147,17 +148,17 @@ export function rowsOf(thing: Thing): [string, Property][] {
 /** One line about a thing, with how urgent it is. */
 export function statusOf(thing: Thing): { text: string; tone: Tone } {
   if (thing.available === false) {
-    return { text: "Not reachable", tone: "off" };
+    return { text: t("Not reachable"), tone: "off" };
   }
   const status = meaning(thing, "status");
   const tone = TONES.find((known) => known === meaning(thing, "tone")?.value);
   if (typeof status?.value === "string" && status.value) {
-    return { text: status.value, tone: tone ?? "ready" };
+    return { text: heard(status.value), tone: tone ?? "ready" };
   }
   const power = meaning(thing, "on-off");
   if (power) {
     const level = meaning(thing, "level");
-    const words = power.value && level ? wordsFor(level.value, level.property) : power.value ? "On" : "Off";
+    const words = power.value && level ? wordsFor(level.value, level.property) : power.value ? t("On") : t("Off");
     return { text: words, tone: power.value ? "ready" : "off" };
   }
   return { text: thing.area ?? "", tone: tone ?? "ready" };

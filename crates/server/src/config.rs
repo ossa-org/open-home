@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use open_home_app::{Place, Secrets};
 use open_home_infrastructure::{FOLDER, POSTGRES, SQLITE};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 
 /// Where everything is, from the environment.
 #[derive(Debug, Clone)]
@@ -22,6 +23,20 @@ fn read(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
 
+/// Puts the password from a file into the address of a database. A file keeps it out of the
+/// settings of the container.
+fn with_password(address: String) -> Result<String, String> {
+    let Some(file) = read("OPEN_HOME_DATABASE_PASSWORD_FILE") else {
+        return Ok(address);
+    };
+    let password = std::fs::read_to_string(&file).map_err(|error| format!("{file}: {error}"))?;
+    let password = utf8_percent_encode(password.trim(), NON_ALPHANUMERIC).to_string();
+    address
+        .split_once('@')
+        .map(|(user, rest)| format!("{user}:{password}@{rest}"))
+        .ok_or_else(|| "OPEN_HOME_DATABASE looks like postgres://user@host/database".to_owned())
+}
+
 impl Config {
     pub fn from_env() -> Result<Self, String> {
         let data = std::path::absolute(read("OPEN_HOME_DATA").unwrap_or_else(|| "data".to_owned()))
@@ -35,13 +50,13 @@ impl Config {
         let inside = |name: &str| data.join(name).to_string_lossy().into_owned();
         Ok(Self {
             address: read("OPEN_HOME_ADDRESS")
-                .unwrap_or_else(|| "127.0.0.1:8080".to_owned())
+                .unwrap_or_else(|| "127.0.0.1:8443".to_owned())
                 .parse()
-                .map_err(|_| "OPEN_HOME_ADDRESS looks like 0.0.0.0:8080".to_owned())?,
+                .map_err(|_| "OPEN_HOME_ADDRESS looks like 0.0.0.0:8443".to_owned())?,
             web: read("OPEN_HOME_WEB").map_or_else(|| "web/dist".into(), PathBuf::from),
             sockets: read("OPEN_HOME_SOCKETS").map_or_else(|| data.join("run"), PathBuf::from),
             database: match read("OPEN_HOME_DATABASE") {
-                Some(address) => place(POSTGRES, address),
+                Some(address) => place(POSTGRES, with_password(address)?),
                 None => place(SQLITE, inside("open-home.sqlite3")),
             },
             backups: place(

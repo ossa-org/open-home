@@ -20,6 +20,8 @@ use open_home_server::{Config, open, router};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
+const PASSWORD: &str = "correct horse battery";
+
 struct Lamp {
     home: Home,
     documents: Arc<BusDocuments>,
@@ -54,6 +56,129 @@ impl App for Lamp {
 }
 
 /// Not a test of its own: the package in these tests runs this very file again, as a plugin.
+#[tokio::test]
+async fn a_language_follows_the_person() {
+    let bench = bench().await;
+    let who = json!({ "name": "Ala", "password": PASSWORD, "language": "pl" });
+    let admin = bench.ask("", "POST", "/api/settle-in", who).await.cookie;
+    let spoken = async || bench.get(&admin, "/api/state").await.json()["me"]["language"].clone();
+    assert_eq!(spoken().await, "pl");
+    let change = async |language: &str| {
+        let new = json!({ "language": language });
+        bench.ask(&admin, "PUT", "/api/language", new).await.status
+    };
+    assert_eq!(change("pt-BR").await, StatusCode::NO_CONTENT);
+    assert_eq!(change("<b>").await, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(spoken().await, "pt-BR");
+}
+
+#[tokio::test]
+async fn a_password_is_tried_only_after_a_puzzle() {
+    let bench = bench().await;
+    bench.admin().await;
+    let who = json!({ "name": "Ala", "password": PASSWORD });
+    let without = bench.ask("", "POST", "/api/session", who.clone()).await;
+    assert_eq!(without.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut again = who.clone();
+    again["puzzle"] = bench.solved().await;
+    let first = bench.ask("", "POST", "/api/session", again.clone()).await;
+    assert_eq!(first.status, StatusCode::NO_CONTENT);
+    let second = bench.ask("", "POST", "/api/session", again).await;
+    assert_eq!(second.status, StatusCode::FORBIDDEN);
+    assert!(second.cookie.is_empty());
+}
+
+#[tokio::test]
+async fn protection_is_changed_by_the_person_who_knows_the_password() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let ola = bench.person(&admin, "Ola", json!([])).await;
+    let wrong = json!({ "password": "wrong" });
+    let made_up = json!({ "pass": "00", "code": "123456" });
+    let code = bench.ask("", "POST", "/api/session/code", made_up).await;
+    assert_eq!(code.status, StatusCode::FORBIDDEN);
+    for (method, path) in [
+        ("POST", "/api/protection/codes"),
+        ("DELETE", "/api/protection/codes"),
+        ("POST", "/api/protection/recovery"),
+        ("POST", "/api/protection/passkeys"),
+        ("DELETE", "/api/protection/passkeys/any"),
+    ] {
+        let stranger = bench.ask("", method, path, wrong.clone()).await.status;
+        assert_eq!(stranger, StatusCode::UNAUTHORIZED, "{method} {path}");
+        let refused = bench.ask(&ola, method, path, wrong.clone()).await.status;
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY, "{method} {path}");
+    }
+    let me = bench.get(&ola, "/api/state").await.json()["me"].clone();
+    assert_eq!(me["guarded"], false);
+    let hide = |notice: &'static str| bench.ask(&ola, "DELETE", notice, Value::Null);
+    let hidden = hide("/api/notices/protection").await.status;
+    assert_eq!(hidden, StatusCode::NO_CONTENT);
+    assert!(!hide("/api/notices/anything").await.status.is_success());
+    let me = bench.get(&ola, "/api/state").await.json()["me"].clone();
+    assert_eq!(me["hidden"], json!(["protection"]));
+    let person = format!("/api/people/{}/protection", me["id"].as_str().expect("id"));
+    let by_herself = bench.ask(&ola, "DELETE", &person, Value::Null).await;
+    assert_eq!(by_herself.status, StatusCode::FORBIDDEN);
+    let reset = bench.ask(&admin, "DELETE", &person, Value::Null).await;
+    assert_eq!(reset.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        bench.get(&ola, "/api/protection").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let strange = bench.get("", "/api/state").await.json();
+    assert_eq!(strange["version"], Value::Null);
+}
+
+#[tokio::test]
+async fn only_an_administrator_changes_the_certificate() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let ola = bench.person(&admin, "Ola", json!([])).await;
+    let own = json!({ "chain": "x", "key": "x" });
+    for (method, body) in [
+        ("GET", Value::Null),
+        ("POST", Value::Null),
+        ("PUT", own.clone()),
+    ] {
+        let refused = bench.ask(&ola, method, "/api/certificate", body).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{method}");
+    }
+    let before = bench.get(&admin, "/api/certificate").await.json();
+    assert_eq!(before["own"], false);
+    assert_eq!(before["keys"], json!(["ML-DSA-65", "ECDSA P-256"]));
+    let wrong = bench.ask(&admin, "PUT", "/api/certificate", own).await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut news = bench.portal.certificates.follow();
+    news.mark_unchanged();
+    let renewed = bench.ask(&admin, "POST", "/api/certificate", Value::Null);
+    assert_eq!(renewed.await.status, StatusCode::NO_CONTENT);
+    assert!(news.has_changed().expect("open"));
+}
+
+#[tokio::test]
+async fn a_look_follows_the_person() {
+    let bench = bench().await;
+    let who = json!({ "name": "Ala", "password": PASSWORD });
+    let admin = bench.ask("", "POST", "/api/settle-in", who).await.cookie;
+    let worn = async || bench.get(&admin, "/api/state").await.json()["me"]["look"].clone();
+    assert_eq!(worn().await, json!(null));
+    let change = async |cookie: &str, theme: &str, mode: &str| {
+        let look = json!({ "theme": theme, "mode": mode });
+        bench.ask(cookie, "PUT", "/api/look", look).await.status
+    };
+    assert_eq!(
+        change(&admin, "fjord", "dark").await,
+        StatusCode::NO_CONTENT
+    );
+    for (theme, mode) in [("<b>", "dark"), ("", "dark"), ("fjord", "pink")] {
+        let refused = change(&admin, theme, mode).await;
+        assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(change("", "moss", "dark").await, StatusCode::UNAUTHORIZED);
+    assert_eq!(worn().await, json!({ "theme": "fjord", "mode": "dark" }));
+}
+
 #[tokio::test]
 #[ignore = "it is the plugin of the other tests"]
 async fn plugin() {
@@ -228,19 +353,33 @@ impl Bench {
     }
 
     async fn admin(&self) -> String {
-        let who = json!({ "name": "Ala", "password": "password" });
+        let who = json!({ "name": "Ala", "password": PASSWORD });
         let got = self.ask("", "POST", "/api/settle-in", who).await;
         assert_eq!(got.status, StatusCode::NO_CONTENT, "{got:?}");
         got.cookie
     }
 
+    /// Solves a puzzle first, as a browser does.
+    async fn sign_in(&self, mut who: Value) -> Got {
+        who["puzzle"] = self.solved().await;
+        self.ask("", "POST", "/api/session", who).await
+    }
+
+    async fn solved(&self) -> Value {
+        let challenge = self.get("", "/api/puzzle").await.json();
+        let challenge: altcha::Challenge = serde_json::from_value(challenge).expect("puzzle");
+        let options = altcha::SolveChallengeOptions::new(&challenge);
+        let solution = altcha::solve_challenge(options).expect("solve");
+        json!({ "challenge": challenge, "solution": solution.expect("solution") })
+    }
+
     async fn person(&self, admin: &str, name: &str, grants: Value) -> String {
         let role = json!({ "name": name, "grants": grants });
         let role = self.ask(admin, "POST", "/api/roles", role).await.json();
-        let who = json!({ "name": name, "password": "password", "role": role["id"] });
+        let who = json!({ "name": name, "password": PASSWORD, "role": role["id"] });
         let added = self.ask(admin, "POST", "/api/people", who.clone()).await;
         assert_eq!(added.status, StatusCode::NO_CONTENT, "{added:?}");
-        self.ask("", "POST", "/api/session", who).await.cookie
+        self.sign_in(who).await.cookie
     }
 
     async fn install(&self, admin: &str) {
@@ -278,7 +417,7 @@ async fn a_new_home_is_settled_once_and_closed_to_strangers() {
         (&json!(false), &Value::Null)
     );
     let admin = bench.admin().await;
-    let again = json!({ "name": "Eve", "password": "password" });
+    let again = json!({ "name": "Eve", "password": PASSWORD });
     let again = bench.ask("", "POST", "/api/settle-in", again).await;
     assert_eq!(again.status, StatusCode::FORBIDDEN);
     assert_eq!(

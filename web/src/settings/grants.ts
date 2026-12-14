@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import type { AppLink, Grant, Shown, Target } from "../types";
 import { labelOf } from "../things/describe";
 
@@ -17,6 +18,10 @@ export function keyOfTarget(target: Target): string {
   }
 }
 
+/** All the things of one kind. Some languages write a kind with a capital letter. */
+export const everyOf = (is: string) =>
+  t("Every {{kind}}", { kind: labelOf(is).toLowerCase(), Kind: labelOf(is) });
+
 export type TargetGroup = { name: string; options: { target: Target; name: string }[] };
 
 const unique = (values: (string | undefined)[]) =>
@@ -25,27 +30,27 @@ const unique = (values: (string | undefined)[]) =>
 /** Everything a rule can be about, from what is in the home now and what the role already names. */
 export function targetsOf(apps: AppLink[], things: Shown[], grants: Grant[]): TargetGroup[] {
   const groups: TargetGroup[] = [
-    { name: "Home", options: [{ target: { on: "everything" }, name: "Everything" }] },
+    { name: t("Home"), options: [{ target: { on: "everything" }, name: t("Everything") }] },
     {
-      name: "Plugins",
+      name: t("Plugins"),
       options: apps.map((app) => ({ target: { on: "plugin", plugin: app.id }, name: app.name })),
     },
     {
-      name: "Rooms",
+      name: t("Rooms"),
       options: unique(things.map((shown) => shown.thing.area)).map((area) => ({
         target: { on: "area", area },
         name: area,
       })),
     },
     {
-      name: "Kinds",
+      name: t("Kinds"),
       options: unique(things.flatMap((shown) => shown.thing.is ?? [])).map((is) => ({
         target: { on: "is", is },
-        name: `Every ${labelOf(is).toLowerCase()}`,
+        name: everyOf(is),
       })),
     },
     {
-      name: "Components",
+      name: t("Components"),
       options: things.map((shown) => ({
         target: { on: "thing", plugin: shown.plugin, thing: shown.thing.id },
         name: shown.thing.title,
@@ -55,7 +60,7 @@ export function targetsOf(apps: AppLink[], things: Shown[], grants: Grant[]): Ta
   const known = new Set(groups.flatMap((group) => group.options.map((one) => keyOfTarget(one.target))));
   const gone = grants.filter((grant) => !known.has(keyOfTarget(grant)));
   groups.push({
-    name: "Not here now",
+    name: t("Not here now"),
     options: gone.map((grant) => ({ target: grant, name: nameOf(grant) })),
   });
   return groups.filter((group) => group.options.length > 0);
@@ -64,13 +69,13 @@ export function targetsOf(apps: AppLink[], things: Shown[], grants: Grant[]): Ta
 function nameOf(target: Target): string {
   switch (target.on) {
     case "everything":
-      return "Everything";
+      return t("Everything");
     case "plugin":
       return target.plugin;
     case "area":
       return target.area;
     case "is":
-      return `Every ${labelOf(target.is).toLowerCase()}`;
+      return everyOf(target.is);
     case "thing":
       return target.thing;
   }

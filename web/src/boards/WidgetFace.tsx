@@ -26,6 +26,7 @@ import {
   type ValueConfig,
   type ViewConfig,
 } from "./widgets";
+import { t } from "../i18n";
 
 const DONE_MS = 1400;
 const DISCS = { mini: 44, small: 78, wide: 112, large: 132 };
@@ -50,7 +51,7 @@ export function WidgetFace(props: FaceProps) {
   if (!shown || (widget.kind === "view" && !specOf(widget, shown))) {
     return (
       <div className="face face-gone">
-        <span>{ready ? "Unavailable" : ""}</span>
+        <span>{ready ? t("Unavailable") : ""}</span>
       </div>
     );
   }
@@ -62,7 +63,7 @@ export function WidgetFace(props: FaceProps) {
     case "view":
       return <ViewFace {...props} shown={shown} />;
     default:
-      return <div className="face face-gone">Update Open Home to see this</div>;
+      return <div className="face face-gone">{t("Update Open Home to see this")}</div>;
   }
 }
 
@@ -189,7 +190,7 @@ function ValueFace({ widget, shown, onOpen, onProblem }: ThingFaceProps) {
         data-lit={value === true}
         onClick={() => void send(value !== true)}
       >
-        <b>{value ? "On" : "Off"}</b>
+        <b>{value ? t("On") : t("Off")}</b>
         <span>{config.title || shown.thing.title}</span>
       </button>
     );
@@ -262,14 +263,14 @@ function ButtonFace({ widget, onProblem }: FaceProps) {
         </span>
         <span className="face-text">
           <strong>{title}</strong>
-          <span>{obstacle ?? (isAlone ? thing?.thing.title : `${steps.length} actions`)}</span>
+          <span>{obstacle ?? (isAlone ? thing?.thing.title : t("{{count}} actions", { count: steps.length }))}</span>
         </span>
       </button>
       {state === "asking" && (
         <Confirm
           title={title}
-          text="Start now?"
-          action="Start"
+          text={t("Start now?")}
+          action={t("Start")}
           onConfirm={() => void run()}
           onClose={() => setState("rest")}
         />

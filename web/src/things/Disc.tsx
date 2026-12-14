@@ -1,4 +1,5 @@
 import { Gauge, Power, ToggleLeft } from "lucide-react";
+import { useDark } from "../look";
 import type { Shown } from "../types";
 import { lightOf, meaning, readingOf } from "./describe";
 
@@ -8,13 +9,13 @@ type DiscProps = { shown: Shown; size: number };
 export function Disc({ shown, size }: DiscProps) {
   const { thing, plugin } = shown;
   const { picture } = thing;
+  const isDark = useDark();
   const isOff = thing.available === false;
   if (picture) {
     const at = (path: string) => `/api/plugins/${plugin}/picture${path}`;
     return (
       <picture className="disc-picture" data-off={isOff} style={{ width: size, height: size }}>
-        <source srcSet={at(picture.dark)} media="(prefers-color-scheme: dark)" />
-        <img src={at(picture.light)} alt="" width={size} height={size} draggable={false} />
+        <img src={at(isDark ? picture.dark : picture.light)} alt="" width={size} height={size} draggable={false} />
       </picture>
     );
   }

@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { t } from "./i18n";
 
 /** Replaces a broken screen with a way back. */
 export class Crash extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -14,9 +15,9 @@ export class Crash extends Component<{ children: ReactNode }, { failed: boolean 
     }
     return (
       <main className="welcome welcome-full">
-        <p>Something went wrong</p>
+        <p>{t("Something went wrong")}</p>
         <button type="button" className="push push-main" onClick={() => window.location.assign("/")}>
-          Reload
+          {t("Reload")}
         </button>
       </main>
     );

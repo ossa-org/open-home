@@ -1,39 +1,52 @@
 //! What the portal does, without a word about HTTP, processes or files. Those are behind ports.
 
+mod attempts;
 mod audit;
 mod backups;
 mod boards;
+mod certificates;
+mod codes;
+mod guards;
 mod hub;
 mod installs;
 mod meter;
+mod passes;
 mod people;
 mod plugins;
 mod portal;
 mod ports;
+mod puzzle;
 mod records;
 mod secrets;
 mod shelf;
+mod strength;
 mod supervisor;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
+mod updates;
 
+pub use altcha::{Challenge, Payload};
 pub use audit::{Audit, AuditEntry};
 pub use backups::BackupFile;
 pub use boards::{Board, Boards, Widget};
+pub use certificates::{CertificateView, Certificates};
+pub use guards::{CodeSetup, PasskeyQuestion, PasskeyView, Protection};
 pub use hub::{Hub, Principal, Shown, Signal, Span};
 pub use meter::{Meter, PluginNumbers};
-pub use people::{NewPerson, People, SignedIn};
+pub use people::{Entry, Key, NewPerson, People, SignedIn};
 pub use plugins::{Choices, PluginView};
 pub use portal::{AppLink, MODEL, Portal, PortalParts};
 pub use ports::{
-    BackupPlace, Catalog, DatabaseEngine, Launch, Offer, Packages, Places, Runner, Running, Stream,
-    Unpacked,
+    BackupPlace, Catalog, Certificate, CertificateFacts, Certifier, DatabaseEngine, Launch, Offer,
+    Packages, Places, Runner, Running, Stream, Unpacked,
 };
-pub use records::{Every, Person, Place, PluginRecord, Role};
+pub use puzzle::Puzzles;
+pub use records::{Every, Look, Mode, Notice, Person, Place, PluginRecord, Role};
 pub use secrets::Secrets;
 pub use supervisor::{Health, LogEntry};
+pub use webauthn_rs::prelude::{PublicKeyCredential, RegisterPublicKeyCredential};
 
 use open_home_documents::DocumentsError;
 use open_home_protocol::{Failure, FailureCode};

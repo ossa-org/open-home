@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Dialog } from "./Dialog";
+import { t } from "./i18n";
 
 type NameDialogProps = {
   title: string;
@@ -29,8 +30,8 @@ export function NameDialog({ title, action, name = "", problem, remove, onDone, 
         <h2>{title}</h2>
         <input
           className="field"
-          aria-label="Name"
-          placeholder="Name"
+          aria-label={t("Name")}
+          placeholder={t("Name")}
           maxLength={40}
           required
           pattern=".*\S.*"
@@ -43,7 +44,7 @@ export function NameDialog({ title, action, name = "", problem, remove, onDone, 
         </p>
         <div className="dialog-actions">
           <button type="button" className="push" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="push push-main" disabled={busy}>
             {action}

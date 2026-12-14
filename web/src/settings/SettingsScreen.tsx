@@ -7,13 +7,14 @@ import { PeopleSettings } from "./PeopleSettings";
 import { PluginPage } from "./PluginPage";
 import { PluginSettings } from "./PluginSettings";
 import { StorageSettings } from "./StorageSettings";
+import { t, word } from "../i18n";
 
 const SECTIONS = [
-  ["plugins", "Plugins"],
-  ["people", "People"],
-  ["storage", "Storage"],
-  ["activity", "Activity"],
-  ["account", "You"],
+  ["plugins", word("Plugins")],
+  ["people", word("People")],
+  ["storage", word("System|tab")],
+  ["activity", word("Activity")],
+  ["account", word("You")],
 ] as const;
 
 type SettingsProps = {
@@ -21,10 +22,9 @@ type SettingsProps = {
   version: string;
   section?: string;
   item?: string;
-  onChange: () => Promise<void>;
 };
 
-export function SettingsScreen({ me, version, section, item, onChange }: SettingsProps) {
+export function SettingsScreen({ me, version, section, item }: SettingsProps) {
   const current = me.admin ? (section ?? "plugins") : "account";
 
   if (current === "plugins" && item) {
@@ -32,12 +32,12 @@ export function SettingsScreen({ me, version, section, item, onChange }: Setting
   }
   return (
     <div className="screen">
-      <Bar title="Settings" />
+      <Bar title={t("Settings")} />
       {me.admin && (
-        <nav className="tabs" aria-label="Settings">
+        <nav className="tabs" aria-label={t("Settings")}>
           {SECTIONS.map(([id, name]) => (
             <a key={id} aria-current={id === current ? "page" : undefined} {...to(`/settings/${id}`)}>
-              {name}
+              {t(name)}
             </a>
           ))}
         </nav>
@@ -47,7 +47,7 @@ export function SettingsScreen({ me, version, section, item, onChange }: Setting
         {current === "people" && <PeopleSettings me={me} />}
         {current === "storage" && <StorageSettings />}
         {current === "activity" && <Activity />}
-        {current === "account" && <Account me={me} version={version} onChange={onChange} />}
+        {current === "account" && <Account me={me} version={version} />}
       </main>
     </div>
   );

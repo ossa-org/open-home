@@ -1,4 +1,4 @@
-const SHELL = "shell-1";
+const SHELL = "shell-3";
 const LIVE = ["/api/", "/plugins/", "/metrics", "/health"];
 
 const keep = async (request, response) => {

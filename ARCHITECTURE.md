@@ -135,6 +135,10 @@ Access is decided on the bus, so it is the same for a dashboard, a plugin view a
 - A plugin owns its own things. Those of others it has to ask for in its manifest, and an administrator answers when installing it.
 - Later: when a plugin acts for a person, the message carries both, and both need the right.
 
+### Sign-in
+
+A person signs in with a password and, when they switched it on, a code, or with a passkey alone. The first step gives a sealed pass instead of a session when a code is still missing. Everything about it is in `crates/app/src`: `people.rs` for the flow, `secrets.rs` for hashes, `attempts.rs` for waiting, `puzzle.rs`, `codes.rs` and `guards.rs` for the rest. `crates/server/src/guard.rs` holds the cookies, and `crates/server/src/door.rs` the port with HTTPS. [HTTPS](docs/decisions/https.md). The reasons are in [Sign-in](docs/decisions/sign-in.md).
+
 ## Observability
 
 Every plugin gets this without writing code, because it is measured at the bus and at the process.
@@ -156,7 +160,7 @@ The SDK adds metrics of the plugin's own. Labels are limited to the names in the
 3. The administrator sees what the plugin asks for, and chooses its database and backup place.
 4. The plugin starts as its own system user and says `hello`. When it does not become healthy, it is taken away again.
 
-An update makes a backup first. When the new version does not become healthy, the old version and its data come back.
+Once a day the portal asks the repository of each plugin for its latest version. An administrator sees that there is an update, and nothing is downloaded or installed before they say so. An update makes a backup first. When the new version does not become healthy, the old version and its data come back.
 
 ### What fits
 
@@ -183,9 +187,11 @@ The catalog is [catalog.json](catalog.json) in this repository: an id, a name, a
 | Data | Home |
 | --- | --- |
 | People, roles, sessions, dashboards, plugins, audit | Documents of the portal |
+| The certificate, sealed | Documents of the portal, not part of an archive |
+| Two-step sign-in and passkeys | Documents of the portal, not part of an archive |
 | Documents of a plugin | The database chosen for it, by default the portal's |
 | Packages | `/data/plugins` |
-| The key that seals database addresses | `/data/secret.key`, not part of a backup |
+| The key that seals database addresses and the secrets of two-step sign-in | `/data/secret.key`, not part of a backup |
 | Backups | A backup place: a folder at first |
 
 The database, the backup place, the package source and the transport are ports. Each adapter passes the one contract test of its port.

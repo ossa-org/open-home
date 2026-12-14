@@ -3,6 +3,6 @@ services:
     network_mode: host
     ports: !reset []
     environment:
-      OPEN_HOME_ADDRESS: 0.0.0.0:${OPEN_HOME_PORT:-8080}
+      OPEN_HOME_ADDRESS: 0.0.0.0:${OPEN_HOME_PORT:-8443}
     extra_hosts:
       - postgres:127.0.0.1

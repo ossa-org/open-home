@@ -27,11 +27,14 @@ futures-util = { version = "0.3", default-features = false }
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 percent-encoding = "2"
+rustls.workspace = true
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["compression-gzip", "fs", "set-header"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 [dev-dependencies]
+altcha = { version = "1", features = ["argon2"] }
 open-home-plugin.workspace = true
 flate2 = "1"
 http-body-util = "0.1"

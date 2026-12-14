@@ -2,13 +2,53 @@ use open_home_protocol::{Access, Grant, Level, Manifest, Target};
 use serde::{Deserialize, Serialize};
 
 /// Somebody who can sign in.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Person {
     pub id: String,
     pub name: String,
     pub password: String,
     pub role: String,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub look: Option<Look>,
+    #[serde(default)]
+    pub hidden: Vec<Notice>,
+}
+
+impl std::fmt::Debug for Person {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Person")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Something about the safety of the home that a person was told, and does not want to hear again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Notice {
+    Password,
+    Protection,
+}
+
+/// The colours a person chose. Which themes there are is up to the interface.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    pub theme: String,
+    pub mode: Mode,
+}
+
+/// Whether the screen is light or dark, or does what the device does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    System,
+    Light,
+    Dark,
 }
 
 /// A name for what several people may do.

@@ -1,64 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { skipToken, useMutation, useQuery } from "@tanstack/react-query";
 import { get, wordsOf } from "./api";
 
-/** Reads something from the portal, again when asked and every so often when told. */
+/** Reads something from the portal, and every so often when told. */
 export function useLoad<T>(path: string | null, everyMs?: number) {
-  const [value, setValue] = useState<T>();
-  const [problem, setProblem] = useState<string>();
-  const latest = useRef(0);
-
-  const reload = useCallback(async () => {
-    if (path === null) {
-      return;
-    }
-    const turn = ++latest.current;
-    try {
-      const read = await get<T>(path);
-      if (turn === latest.current) {
-        setValue(read);
-        setProblem(undefined);
-      }
-    } catch (error) {
-      if (turn === latest.current) {
-        setProblem(wordsOf(error));
-      }
-    }
-  }, [path]);
-
-  useEffect(() => {
-    void reload();
-    if (!everyMs) {
-      return;
-    }
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        void reload();
-      }
-    }, everyMs);
-    return () => window.clearInterval(timer);
-  }, [reload, everyMs]);
-
-  return { value, problem, reload };
+  const { data, error } = useQuery({
+    queryKey: ["portal", path],
+    queryFn: path === null ? skipToken : () => get<T>(path),
+    refetchInterval: everyMs,
+  });
+  return { value: data, problem: error ? wordsOf(error) : undefined };
 }
 
-/** Runs one thing at a time and keeps what went wrong. */
-export function useWork() {
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-
-  const run = async (work: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      await work();
-      return true;
-    } catch (error) {
-      setProblem(wordsOf(error));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return { busy, problem, run };
+/** Runs a change, and keeps or tells what went wrong. */
+export function useWork(onProblem?: (problem: string) => void) {
+  const { mutateAsync, isPending, error, reset } = useMutation({
+    mutationFn: (work: () => Promise<unknown>) => work(),
+    onError: (problem) => onProblem?.(wordsOf(problem)),
+  });
+  const run = (work: () => Promise<unknown>): Promise<boolean> =>
+    mutateAsync(work).then(
+      () => true,
+      () => false,
+    );
+  return { busy: isPending, problem: error ? wordsOf(error) : undefined, run, clear: reset };
 }

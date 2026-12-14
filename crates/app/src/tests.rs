@@ -8,8 +8,12 @@ use open_home_protocol::{
 use serde_json::json;
 use tokio::time::sleep;
 
-use crate::testing::{Bench, bench, write};
-use crate::{Board, Choices, Every, Health, NewPerson, Place, Principal, Role, SignedIn};
+use crate::codes::code_of;
+use crate::testing::{Bench, PASSWORD, bench, write};
+use crate::{
+    Board, Choices, Entry, Every, Health, NewPerson, Outcome, People, Person, Place, Principal,
+    Role, Secrets, SignedIn, now,
+};
 
 fn with(target: Target, level: Level) -> Principal {
     Principal {
@@ -340,7 +344,7 @@ async fn a_home_always_has_an_administrator() {
     assert!(people.is_empty());
     let admin = bench.admin().await;
     assert!(admin.administers());
-    let again = people.settle_in("Eve", "password".to_owned()).await;
+    let again = people.settle_in("Eve", PASSWORD.to_owned(), None).await;
     assert_eq!(again.expect_err("taken").code, FailureCode::Refused);
     assert!(people.remove(&admin.id).await.is_err());
     assert!(people.change_role(&admin.id, "family").await.is_err());
@@ -361,7 +365,7 @@ async fn a_session_ends_with_the_password_the_role_follows_at_once() {
     let people = &bench.portal.people;
     let new = |name: &str| NewPerson {
         name: name.to_owned(),
-        password: "password".to_owned(),
+        password: PASSWORD.to_owned(),
         role: "family".to_owned(),
     };
     let ola = people.add(new("Ola")).await.expect("add");
@@ -369,10 +373,7 @@ async fn a_session_ends_with_the_password_the_role_follows_at_once() {
         people.add(new(" ola ")).await.is_err(),
         "a name is taken once"
     );
-    let token = people
-        .sign_in("OLA", "password".to_owned())
-        .await
-        .expect("sign in");
+    let token = enter(people, "OLA").await;
     assert!(!people.recognize(&token).expect("known").administers());
     people
         .change_role(&ola, Role::ADMINISTRATOR)
@@ -380,7 +381,7 @@ async fn a_session_ends_with_the_password_the_role_follows_at_once() {
         .expect("role");
     assert!(people.recognize(&token).expect("known").administers());
     people
-        .change_password(&ola, "another one".to_owned(), None)
+        .change_password(&ola, "another horse staple".to_owned(), None)
         .await
         .expect("password");
     assert!(people.recognize(&token).is_none());
@@ -390,17 +391,170 @@ async fn a_session_ends_with_the_password_the_role_follows_at_once() {
     );
 }
 
-#[tokio::test]
-async fn guessing_passwords_gets_slow() {
-    let bench = bench().await;
-    bench.admin().await;
-    let people = &bench.portal.people;
-    for _ in 0..5 {
-        let wrong = people.sign_in("Ala", "wrong one".to_owned()).await;
-        assert_eq!(wrong.expect_err("wrong").code, FailureCode::Refused);
+async fn entry(people: &People, name: &str, device: Option<&str>) -> Outcome<Entry> {
+    people.sign_in(name, PASSWORD.to_owned(), device).await
+}
+
+async fn enter(people: &People, name: &str) -> String {
+    match entry(people, name, None).await.expect("sign in") {
+        Entry::In(key) => key.session,
+        Entry::Code(_) => panic!("a code was asked for"),
     }
-    let right = people.sign_in("ala", "password".to_owned()).await;
+}
+
+async fn asked_for_code(people: &People) -> String {
+    match entry(people, "Ala", None).await.expect("sign in") {
+        Entry::In(_) => panic!("no code was asked for"),
+        Entry::Code(pass) => pass,
+    }
+}
+
+#[tokio::test]
+async fn guessing_gets_slow_but_keeps_nobody_out_of_their_home() {
+    let bench = bench().await;
+    let people = &bench.portal.people;
+    let key = people.settle_in("Ala", PASSWORD.to_owned(), None).await;
+    let key = key.expect("settle in");
+    for name in ["Ala", "nobody"] {
+        for _ in 0..5 {
+            let wrong = people.sign_in(name, "wrong one".to_owned(), None).await;
+            assert_eq!(wrong.expect_err("wrong").code, FailureCode::Refused);
+        }
+        let more = entry(people, &name.to_lowercase(), None).await;
+        assert_eq!(more.expect_err("wait").code, FailureCode::Unavailable);
+    }
+    for device in ["", "a.b.c", &key.device.replace('.', "0.")] {
+        let made_up = entry(people, "ala", Some(device)).await;
+        assert_eq!(made_up.expect_err("wait").code, FailureCode::Unavailable);
+    }
+    let known = entry(people, "ala", Some(&key.device)).await;
+    assert!(matches!(known.expect("known device"), Entry::In(_)));
+}
+
+#[tokio::test]
+async fn a_weak_password_is_refused_and_an_old_one_is_noticed() {
+    let bench = bench().await;
+    let people = &bench.portal.people;
+    for weak in ["short", "password123"] {
+        let refused = people.settle_in("Ala", weak.to_owned(), None).await;
+        assert_eq!(refused.expect_err("weak").code, FailureCode::Invalid);
+    }
+    let admin = bench.admin().await;
+    assert!(!admin.weak);
+    let person = people.all()[0].clone();
+    let dated = Person {
+        password: argon2_from_before("password"),
+        ..Person::clone(&person)
+    };
+    people.replace(dated).await;
+    let entry = people.sign_in("Ala", "password".to_owned(), None).await;
+    let Ok(Entry::In(key)) = entry else {
+        panic!("{entry:?}");
+    };
+    let who = people.recognize(&key.session).expect("known");
+    assert!(who.weak);
+    assert!(!Secrets::is_dated(&people.all()[0].password));
+    let next = people.change_password(&who.id, PASSWORD.to_owned(), Some(&who.session));
+    next.await.expect("change");
+    assert!(!people.recognize(&key.session).expect("still in").weak);
+}
+
+fn argon2_from_before(password: &str) -> String {
+    use argon2::password_hash::PasswordHasher;
+    let hash = argon2::Argon2::default().hash_password(password.as_bytes());
+    hash.expect("hash").to_string()
+}
+
+#[tokio::test]
+async fn a_code_is_asked_for_and_recovery_codes_work_once() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let other = enter(people, "Ala").await;
+    let wrong = people.begin_codes(&admin, "wrong".to_owned()).await;
+    assert_eq!(wrong.expect_err("password").code, FailureCode::Invalid);
+    let setup = people.begin_codes(&admin, PASSWORD.to_owned()).await;
+    let setup = setup.expect("setup");
+    let code = |ahead: i64| code_of(&setup.secret, now() + ahead);
+    assert!(
+        people
+            .add_codes(&admin, &setup.pass, "000000")
+            .await
+            .is_err()
+    );
+    assert!(!people.protection(&admin).asks_for_code);
+    let codes = people.add_codes(&admin, &setup.pass, &code(0)).await;
+    let codes = codes.expect("codes");
+    assert!(people.recognize(&other).is_none(), "other devices are out");
+    assert!(people.recognize(&admin.session).is_none());
+    assert_eq!(people.protection(&admin).codes_left, codes.len());
+
+    let pass = asked_for_code(people).await;
+    assert!(people.recognize(&pass).is_none(), "a pass is no session");
+    let used = people.give_code(&pass, &code(0)).await;
+    assert_eq!(used.expect_err("used").code, FailureCode::Refused);
+    let key = people.give_code(&pass, &code(30)).await.expect("in");
+    assert!(people.recognize(&key.session).expect("known").guarded);
+    assert!(people.give_code(&pass, &codes[0]).await.is_err(), "once");
+
+    let pass = asked_for_code(people).await;
+    people.give_code(&pass, &codes[0]).await.expect("recovery");
+    let pass = asked_for_code(people).await;
+    assert!(people.give_code(&pass, &codes[0]).await.is_err());
+    let fresh = people.renew_codes(&admin, PASSWORD.to_owned()).await;
+    let fresh = fresh.expect("new codes");
+    assert!(people.give_code(&pass, &codes[1]).await.is_err());
+    people.give_code(&pass, &fresh[1]).await.expect("new one");
+
+    let removed = people.remove_codes(&admin, PASSWORD.to_owned()).await;
+    removed.expect("off");
+    enter(people, "Ala").await;
+}
+
+#[tokio::test]
+async fn guessing_codes_gets_slow_with_every_new_pass() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let setup = people.begin_codes(&admin, PASSWORD.to_owned()).await;
+    let setup = setup.expect("setup");
+    let code = code_of(&setup.secret, now());
+    let codes = people.add_codes(&admin, &setup.pass, &code).await;
+    for _ in 0..5 {
+        let pass = asked_for_code(people).await;
+        assert!(people.give_code(&pass, "123456").await.is_err());
+    }
+    let pass = asked_for_code(people).await;
+    let right = people.give_code(&pass, &codes.expect("codes")[0]).await;
     assert_eq!(right.expect_err("wait").code, FailureCode::Unavailable);
+}
+
+#[tokio::test]
+async fn somebody_who_lost_everything_is_let_in_again() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let setup = people.begin_codes(&admin, PASSWORD.to_owned()).await;
+    let setup = setup.expect("setup");
+    let code = code_of(&setup.secret, now());
+    let codes = people.add_codes(&admin, &setup.pass, &code).await;
+    codes.expect("codes");
+    let file = bench.portal.export().await.expect("export");
+    assert!(!String::from_utf8_lossy(&file).contains("guards"));
+    assert!(people.recover("nobody").await.is_err());
+    let password = people.recover("ala").await.expect("recover");
+    assert!(entry(people, "Ala", None).await.is_err());
+    let entry = people.sign_in("Ala", password, None).await;
+    assert!(matches!(entry.expect("in"), Entry::In(_)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_home_nobody_settled_in_closes_after_an_hour() {
+    let bench = bench().await;
+    tokio::time::advance(Duration::from_secs(3601)).await;
+    let people = &bench.portal.people;
+    let late = people.settle_in("Eve", PASSWORD.to_owned(), None).await;
+    assert_eq!(late.expect_err("late").code, FailureCode::Refused);
 }
 
 #[tokio::test(start_paused = true)]
@@ -422,16 +576,8 @@ async fn the_home_travels_without_plugins_and_sessions() {
 
     let second = bench().await;
     second.portal.import(&file).await.expect("import");
-    let token = second
-        .portal
-        .people
-        .sign_in("Ala", "password".to_owned())
-        .await;
-    let who = second
-        .portal
-        .people
-        .recognize(&token.expect("token"))
-        .expect("known");
+    let token = enter(&second.portal.people, "Ala").await;
+    let who = second.portal.people.recognize(&token).expect("known");
     assert_eq!(second.portal.boards.of(&who.id), [board]);
     assert!(second.portal.plugins().is_empty());
     assert_eq!(second.portal.databases()[0].id, Place::OWN);

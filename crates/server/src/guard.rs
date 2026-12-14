@@ -3,12 +3,14 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use open_home_app::SignedIn;
+use open_home_app::{Key, SignedIn};
 
 use crate::Server;
 
-const COOKIE: &str = "open-home";
-const COOKIE_SECONDS: i64 = 30 * 24 * 60 * 60;
+const SESSION: &str = "__Host-open-home";
+const DEVICE: &str = "__Host-open-home-device";
+const SESSION_SECONDS: u32 = 30 * 24 * 60 * 60;
+const DEVICE_SECONDS: u32 = 365 * 24 * 60 * 60;
 
 /// Somebody who is signed in.
 pub struct Who(pub SignedIn);
@@ -16,31 +18,51 @@ pub struct Who(pub SignedIn);
 /// Somebody who manages everything.
 pub struct Admin(pub SignedIn);
 
-fn token(headers: &HeaderMap) -> Option<&str> {
+fn find<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
-        .find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(key, _)| *key == name)
+        .map(|(_, value)| value)
 }
 
-/// The cookie for a new session, or the one that ends it when there is no token.
-pub fn cookie(headers: &HeaderMap, token: Option<&str>) -> HeaderMap {
-    let seconds = if token.is_some() { COOKIE_SECONDS } else { 0 };
-    let safe = headers
-        .get("x-forwarded-proto")
-        .is_some_and(|proto| proto == "https");
-    let secure = if safe { "; Secure" } else { "" };
-    let text = format!(
-        "{COOKIE}={}; HttpOnly; SameSite=Lax; Path=/; Max-Age={seconds}{secure}",
-        token.unwrap_or_default()
-    );
-    let mut headers = HeaderMap::new();
-    if let Ok(value) = HeaderValue::from_str(&text) {
-        headers.insert(header::SET_COOKIE, value);
-    }
-    headers
+fn token(headers: &HeaderMap) -> Option<&str> {
+    find(headers, SESSION)
+}
+
+/// What a device got when somebody signed in on it before.
+pub fn device(headers: &HeaderMap) -> Option<&str> {
+    find(headers, DEVICE)
+}
+
+/// The address of the page that asks, as its browser says it.
+pub fn origin(headers: &HeaderMap) -> &str {
+    let origin = headers.get(header::ORIGIN);
+    origin
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+}
+
+/// The cookies of somebody who comes in, or the one that ends a session when there is no key. A
+/// browser keeps them for this host alone and sends them over HTTPS only.
+pub fn cookies(key: Option<&Key>) -> HeaderMap {
+    let cookie = |name: &str, value: &str, seconds: u32| {
+        let text =
+            format!("{name}={value}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={seconds}");
+        let value = HeaderValue::from_str(&text).ok();
+        value.map(|value| (header::SET_COOKIE, value))
+    };
+    let all = match key {
+        Some(key) => [
+            cookie(SESSION, &key.session, SESSION_SECONDS),
+            cookie(DEVICE, &key.device, DEVICE_SECONDS),
+        ],
+        None => [cookie(SESSION, "", 0), None],
+    };
+    all.into_iter().flatten().collect()
 }
 
 impl FromRequestParts<Server> for Who {
@@ -98,10 +120,28 @@ mod tests {
 
     #[test]
     fn the_right_cookie_is_found_among_others() {
-        let headers = |value: &'static str| {
-            HeaderMap::from_iter([(header::COOKIE, HeaderValue::from_static(value))])
+        let headers = |text: &'static str| {
+            HeaderMap::from_iter([(header::COOKIE, HeaderValue::from_static(text))])
         };
-        assert_eq!(token(&headers("a=1; open-home=t; b=2")), Some("t"));
-        assert_eq!(token(&headers("xopen-home=t; open-homes=u")), None);
+        let found = headers("a=b; __Host-open-home=t; c=d");
+        assert_eq!(token(&found), Some("t"));
+        let planted = headers("open-home=t; x__Host-open-home=u; __Host-open-homes=v");
+        assert_eq!(token(&planted), None);
+    }
+
+    #[test]
+    fn a_cookie_stays_on_https() {
+        let key = Key {
+            session: "s".to_owned(),
+            device: "d".to_owned(),
+        };
+        let all = cookies(Some(&key));
+        let all: Vec<_> = all.get_all(header::SET_COOKIE).iter().collect();
+        assert_eq!(all.len(), 2);
+        for cookie in all {
+            let cookie = cookie.to_str().expect("text");
+            assert!(cookie.starts_with("__Host-open-home"), "{cookie}");
+            assert!(cookie.contains("; HttpOnly; Secure; SameSite=Lax; Path=/;"));
+        }
     }
 }

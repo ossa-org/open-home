@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useState } from "react";
 import type { Property, Schema, Shown } from "../types";
 import { choicesOf, controlOf, inputOf, labelOf, stepOf, wordsFor, type Control } from "./describe";
@@ -132,7 +133,7 @@ function ColorInput({ label, value, onChange }: ColorProps) {
       <input
         type="range"
         data-track="hue"
-        aria-label={`${label}, hue`}
+        aria-label={`${label}, ${t("Hue")}`}
         min={0}
         max={360}
         value={hue}
@@ -141,7 +142,7 @@ function ColorInput({ label, value, onChange }: ColorProps) {
       <input
         type="range"
         data-track="saturation"
-        aria-label={`${label}, saturation`}
+        aria-label={`${label}, ${t("Saturation")}`}
         min={0}
         max={100}
         value={saturation}
@@ -182,7 +183,7 @@ export function SchemaForm({ schema, value, onChange }: FormProps) {
       <Input
         control={inputOf(schema)}
         schema={schema}
-        label={schema.title ?? "Value"}
+        label={schema.title ?? t("Value")}
         value={value}
         onChange={onChange}
       />

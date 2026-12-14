@@ -19,18 +19,19 @@ export function PluginView({ plugin, thing }: { plugin: string; thing?: string }
         <main className="welcome">
           <p>{problem}</p>
         </main>
+      ) : address && (ready || thing === undefined) ? (
+        <iframe
+          key={path}
+          className="frame"
+          title={name}
+          src={address + path.slice(1)}
+          sandbox="allow-scripts allow-forms allow-downloads allow-modals"
+          allow="fullscreen"
+        />
       ) : (
-        address &&
-        (ready || thing === undefined) && (
-          <iframe
-            key={path}
-            className="frame"
-            title={name}
-            src={address + path.slice(1)}
-            sandbox="allow-scripts allow-forms allow-downloads allow-modals"
-            allow="fullscreen"
-          />
-        )
+        <main className="frame skeleton" aria-busy="true">
+          <div className="face" />
+        </main>
       )}
     </div>
   );

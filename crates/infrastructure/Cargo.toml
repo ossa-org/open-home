@@ -22,9 +22,13 @@ jiff.workspace = true
 open-home-app.workspace = true
 flate2 = "1"
 futures-util = { version = "0.3", default-features = false }
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
+rustls.workspace = true
 rustix = { version = "1", features = ["param", "process"] }
 sha2 = "0.11"
+x509-parser = "0.18"
+time = { version = "0.3", default-features = false }
 tar = { version = "0.4", default-features = false }
 
 [dev-dependencies]

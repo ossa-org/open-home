@@ -8,11 +8,13 @@ use open_home_protocol::PluginId;
 use tokio::sync::Mutex;
 
 use crate::boards::{self, Boards};
+use crate::certificates::Certificates;
 use crate::installs::Unfinished;
 use crate::people::name_of;
-use crate::ports::{BackupPlace, Catalog, DatabaseEngine, Packages, Places, Runner};
+use crate::ports::{BackupPlace, Catalog, Certifier, DatabaseEngine, Packages, Places, Runner};
 use crate::shelf::Shelf;
 use crate::supervisor::Supervisor;
+use crate::updates::Updates;
 use crate::{
     Audit, Hub, Meter, Outcome, People, Place, PluginRecord, Secrets, SignedIn, invalid, missing,
     stored,
@@ -45,6 +47,7 @@ pub struct PortalParts {
     pub packages: Arc<dyn Packages>,
     pub catalog: Arc<dyn Catalog>,
     pub runner: Arc<dyn Runner>,
+    pub certifier: Arc<dyn Certifier>,
     pub secrets: Secrets,
     pub database: Place,
     pub backups: Place,
@@ -53,6 +56,7 @@ pub struct PortalParts {
 /// Everything the portal can do.
 pub struct Portal {
     pub people: People,
+    pub certificates: Certificates,
     pub hub: Arc<Hub>,
     pub meter: Arc<Meter>,
     pub audit: Audit,
@@ -66,6 +70,7 @@ pub struct Portal {
     pub(crate) working: Mutex<HashMap<PluginId, i64>>,
     pub(crate) sought: Mutex<HashMap<PluginId, i64>>,
     pub(crate) resting: AtomicBool,
+    pub(crate) updates: Updates,
     pub boards: Boards,
 }
 
@@ -87,7 +92,13 @@ impl Portal {
         let audit = Audit::start(documents.clone());
         let hub = Arc::new(Hub::new(meter.clone(), audit.clone()));
         Ok(Self {
-            people: People::open(documents.clone()).await?,
+            people: People::open(documents.clone(), parts.secrets.clone()).await?,
+            certificates: Certificates::open(
+                documents.clone(),
+                parts.secrets.clone(),
+                parts.certifier.clone(),
+            )
+            .await?,
             supervisor: Supervisor::new(hub.clone(), meter.clone(), parts.runner.clone()),
             plugins: Shelf::open(documents.clone(), "plugins").await?,
             databases: Shelf::open(documents.clone(), "databases").await?,
@@ -97,6 +108,7 @@ impl Portal {
             working: Mutex::default(),
             sought: Mutex::default(),
             resting: AtomicBool::new(false),
+            updates: Updates::default(),
             hub,
             meter,
             audit,
@@ -124,6 +136,13 @@ impl Portal {
             .collect();
         apps.sort_by_key(|app| app.name.to_lowercase());
         apps
+    }
+
+    /// Renews the certificate in time.
+    pub async fn keep_certificate(&self) {
+        if let Err(error) = self.certificates.tend().await {
+            tracing::error!(%error, "the certificate could not be renewed");
+        }
     }
 
     pub async fn remove_person(&self, id: &str) -> Outcome<()> {

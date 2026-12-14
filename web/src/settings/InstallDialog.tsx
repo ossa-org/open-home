@@ -2,11 +2,13 @@ import { useState } from "react";
 import { Dialog } from "../Dialog";
 import { useLoad, useWork } from "../hooks";
 import { go } from "../router";
-import { labelOf } from "../things/describe";
+import { Skeleton } from "../Skeleton";
 import type { Choices, Found, Places } from "../types";
 import { ChoiceRows } from "./ChoiceRows";
+import { everyOf } from "./grants";
 import { install } from "./install";
 import { LEVEL } from "./words";
+import { t } from "../i18n";
 
 const FIRST: Choices = {
   database: "open-home",
@@ -18,7 +20,7 @@ const FIRST: Choices = {
 /** What a package holds and asks for, before anything of it runs. */
 export function InstallDialog({ found, onClose }: { found: Found; onClose: () => void }) {
   const { manifest, installed } = found;
-  const { value: places } = useLoad<Places>("places");
+  const { value: places, problem: missing } = useLoad<Places>("places");
   const [choices, setChoices] = useState(FIRST);
   const { busy, problem, run } = useWork();
 
@@ -32,29 +34,36 @@ export function InstallDialog({ found, onClose }: { found: Found; onClose: () =>
   return (
     <Dialog label={manifest.name} onClose={busy ? () => {} : onClose}>
       <h2>{manifest.name}</h2>
-      <p>{installed ? `Version ${installed} to ${manifest.version}` : `Version ${manifest.version}`}</p>
+      <p>{installed ? `${installed} → ${manifest.version}` : t("Version {{version}}", { version: manifest.version })}</p>
       {manifest.description && <p>{manifest.description}</p>}
-      {!installed && places && <ChoiceRows places={places} choices={choices} onChange={setChoices} disabled={busy} />}
+      {!installed &&
+        (places ? (
+          <ChoiceRows places={places} choices={choices} onChange={setChoices} disabled={busy} />
+        ) : (
+          <div className="rows">
+            <Skeleton problem={missing} rows={4} />
+          </div>
+        ))}
       {manifest.uses.length > 0 && (
         <div className="rows">
           {manifest.uses.map(({ is, level }) => (
             <div key={is} className="row">
-              <span>Every {labelOf(is).toLowerCase()}</span>
-              <output>{LEVEL.find(([id]) => id === level)?.[1]}</output>
+              <span>{everyOf(is)}</span>
+              <output>{t(LEVEL.find(([id]) => id === level)?.[1] ?? "")}</output>
             </div>
           ))}
         </div>
       )}
-      <p>Plugins run on this machine and can reach your network.</p>
+      <p>{t("Plugins run on this machine and can reach your network.")}</p>
       <p className="problem" role="alert">
         {problem}
       </p>
       <div className="dialog-actions">
         <button type="button" className="push" disabled={busy} onClick={onClose}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button type="button" className="push push-main" disabled={busy} onClick={() => void start()}>
-          {busy ? (installed ? "Updating" : "Installing") : installed ? "Update" : "Install"}
+          {busy ? (installed ? t("Updating") : t("Installing")) : installed ? t("Update") : t("Install")}
         </button>
       </div>
     </Dialog>

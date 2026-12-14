@@ -1,0 +1,13 @@
+{
+  "interface": {
+    "{{count}} rules_one": "{{count}} rule",
+    "{{count}} rules_other": "{{count}} rules",
+    "{{count}} actions_one": "{{count}} action",
+    "{{count}} actions_other": "{{count}} actions",
+    "{{count}} backups_one": "{{count}} backup",
+    "{{count}} backups_other": "{{count}} backups",
+    "Light|mode": "Light",
+    "System|tab": "System"
+  },
+  "server": {}
+}

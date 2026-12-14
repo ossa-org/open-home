@@ -1,0 +1,25 @@
+{
+  "name": "Fjord",
+  "light": {
+    "ink": "#0a1e24",
+    "paper": "#f6fafb",
+    "tile": "#e7eff1",
+    "side": "#eef4f6",
+    "menu": "#ffffff",
+    "accent": "#0f6575",
+    "signal": "#b23c17",
+    "active": "#1769b5",
+    "energy": "#1c8052"
+  },
+  "dark": {
+    "ink": "#e6f3f5",
+    "paper": "#0f1b20",
+    "tile": "#18282f",
+    "side": "#0b161a",
+    "menu": "#1f333b",
+    "accent": "#7fd6de",
+    "signal": "#ffae70",
+    "active": "#74b8ff",
+    "energy": "#5fd79b"
+  }
+}

@@ -1,5 +1,6 @@
-use open_home_server::{Config, open, router};
-use tokio::net::TcpListener;
+use std::io::Write;
+
+use open_home_server::{Config, Door, connect, open, router};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 
@@ -11,7 +12,14 @@ async fn main() -> std::process::ExitCode {
         .flatten_event(true)
         .with_env_filter(filter)
         .init();
-    match run().await {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let done = match words[..] {
+        [] => run().await,
+        ["recover", name] => recover(name).await,
+        _ => Err("the only command is `recover <name>`".to_owned()),
+    };
+    match done {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error, "Open Home could not start");
@@ -20,17 +28,24 @@ async fn main() -> std::process::ExitCode {
     }
 }
 
+/// Gives somebody a new password and takes away the rest of their protection. Only who can run a
+/// program on this machine can ask for it.
+async fn recover(name: &str) -> Result<(), String> {
+    let portal = connect(&Config::from_env()?).await?;
+    let password = portal.people.recover(name).await;
+    let password = password.map_err(|failure| failure.message)?;
+    writeln!(std::io::stdout(), "{password}").map_err(|error| error.to_string())
+}
+
 async fn run() -> Result<(), String> {
     let config = Config::from_env()?;
     let portal = open(&config).await?;
-    let listener = TcpListener::bind(config.address)
-        .await
-        .map_err(|error| format!("{}: {error}", config.address))?;
+    let door = Door::open(config.address, &portal.certificates).await?;
     tracing::info!(address = %config.address, "Open Home is ready");
     let mut end = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
-    let served = axum::serve(listener, router(portal.clone(), &config));
+    let served = door.serve(router(portal.clone(), &config));
     let outcome = tokio::select! {
-        served = async { served.await } => served.map_err(|error| error.to_string()),
+        served = served => served.map_err(|error| error.to_string()),
         _ = end.recv() => Ok(()),
         _ = tokio::signal::ctrl_c() => Ok(()),
     };

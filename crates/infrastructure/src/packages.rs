@@ -10,12 +10,13 @@ use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use open_home_app::{Outcome, Packages, Secrets, Unpacked};
 use open_home_protocol::{Failure, FailureCode, Manifest, PluginId};
-use reqwest::{Client, Url};
+use reqwest::{Client, StatusCode, Url};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use crate::{bad, hand_over, private_folder};
 
+const GITHUB_API: &str = "api.github.com";
 const MANIFEST: &str = "open-home.json";
 const SUMS: &str = "SHA256SUMS";
 const PACKED_BYTES: u64 = 200 * 1024 * 1024;
@@ -30,6 +31,8 @@ const READ_PATIENCE: Duration = Duration::from_secs(30);
 
 #[derive(Deserialize)]
 struct Release {
+    #[serde(default)]
+    tag_name: String,
     assets: Vec<Asset>,
 }
 
@@ -39,6 +42,13 @@ struct Asset {
     browser_download_url: String,
     #[serde(default)]
     digest: Option<String>,
+}
+
+/// The file of a release that is made for this system.
+#[derive(Debug, PartialEq, Eq)]
+struct Package {
+    address: String,
+    sum: String,
 }
 
 /// Gets packages from the releases of a repository on GitHub, Forgejo or Gitea.
@@ -121,18 +131,91 @@ impl Releases {
         self.packages.join(format!(".previous-{plugin}"))
     }
 
+    fn is_github(&self, source: &str) -> Outcome<bool> {
+        let api = api_address(source, self.plain)?;
+        Ok(api.host_str() == Some(GITHUB_API))
+    }
+
     async fn release(&self, source: &str) -> Outcome<Release> {
         let address = api_address(source, self.plain)?;
         let answer = self.client.get(address).send().await.map_err(unreachable)?;
-        if answer.status() == reqwest::StatusCode::NOT_FOUND {
-            return Err(bad("this repository does not exist or has no release yet"));
+        match answer.status() {
+            StatusCode::NOT_FOUND => return Err(no_release()),
+            StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS => {
+                return Err(Failure::new(
+                    FailureCode::Unavailable,
+                    "too many questions to this server, try again in an hour",
+                ));
+            }
+            _ => {}
         }
         let text = self.take(answer, TEXT_BYTES).await?;
         serde_json::from_slice(&text).map_err(|_| bad("the server did not return a release"))
     }
 
-    async fn download(&self, asset: &Asset, most: u64) -> Outcome<Vec<u8>> {
-        let request = self.client.get(&asset.browser_download_url);
+    /// Finds the package through the pages of GitHub, which unlike its API can be asked without a
+    /// limit. Gives nothing when the release has no list of checksums.
+    async fn on_page(&self, repository: &str) -> Outcome<Option<Package>> {
+        let files = format!("{repository}/releases/latest/download");
+        let sums = self.client.get(format!("{files}/{SUMS}"));
+        let sums = sums.send().await.map_err(unreachable)?;
+        if sums.status() == StatusCode::NOT_FOUND {
+            return self.tag_on_page(repository).await.map(|_| None);
+        }
+        let sums = self.take(sums, TEXT_BYTES).await?;
+        let sums = String::from_utf8_lossy(&sums);
+        let ending = ending();
+        let (name, sum) = entries(&sums)
+            .find(|(name, _)| name.ends_with(&ending))
+            .ok_or_else(|| no_package(&ending))?;
+        Ok(Some(Package {
+            address: format!("{files}/{name}"),
+            sum: sum.to_owned(),
+        }))
+    }
+
+    /// The tag of the latest release, which is where its page leads to.
+    async fn tag_on_page(&self, repository: &str) -> Outcome<String> {
+        let page = self.client.get(format!("{repository}/releases/latest"));
+        let page = page.send().await.map_err(unreachable)?;
+        if page.status() == StatusCode::NOT_FOUND {
+            return Err(no_release());
+        }
+        let page = page.error_for_status().map_err(unreachable)?;
+        let tag = page.url().path().split_once("/releases/tag/");
+        tag.map(|(_, tag)| tag.to_owned()).ok_or_else(no_release)
+    }
+
+    async fn in_api(&self, source: &str) -> Outcome<Package> {
+        let release = self.release(source).await?;
+        let ending = ending();
+        let package = release
+            .assets
+            .iter()
+            .find(|asset| asset.name.ends_with(&ending))
+            .ok_or_else(|| no_package(&ending))?;
+        let sum = match &package.digest {
+            Some(digest) => digest.strip_prefix("sha256:").map(str::to_owned),
+            None => match release.assets.iter().find(|asset| asset.name == SUMS) {
+                Some(sums) => {
+                    let sums = self.download(&sums.browser_download_url, TEXT_BYTES);
+                    let sums = sums.await?;
+                    let sums = String::from_utf8_lossy(&sums);
+                    entries(&sums)
+                        .find(|(name, _)| *name == package.name)
+                        .map(|(_, sum)| sum.to_owned())
+                }
+                None => None,
+            },
+        };
+        Ok(Package {
+            address: package.browser_download_url.clone(),
+            sum: sum.ok_or_else(|| bad("the release has no checksum for its package"))?,
+        })
+    }
+
+    async fn download(&self, address: &str, most: u64) -> Outcome<Vec<u8>> {
+        let request = self.client.get(address);
         let answer = request.send().await.map_err(unreachable)?;
         self.take(answer, most).await
     }
@@ -179,34 +262,31 @@ impl Releases {
 #[async_trait]
 impl Packages for Releases {
     async fn fetch(&self, source: &str) -> Outcome<Unpacked> {
-        let source = source.trim().trim_end_matches('/').trim_end_matches(".git");
-        let release = self.release(source).await?;
-        let ending = format!("open-home-{}.tar.gz", system());
-        let package = release
-            .assets
-            .iter()
-            .find(|asset| asset.name.ends_with(&ending))
-            .ok_or_else(|| {
-                bad(format!(
-                    "the latest release has no package for this system, {ending}"
-                ))
-            })?;
-        let expected = match &package.digest {
-            Some(digest) => digest.strip_prefix("sha256:").map(str::to_owned),
-            None => match release.assets.iter().find(|asset| asset.name == SUMS) {
-                Some(sums) => {
-                    let sums = self.download(sums, TEXT_BYTES).await?;
-                    sum_of(&String::from_utf8_lossy(&sums), &package.name)
-                }
-                None => None,
-            },
-        }
-        .ok_or_else(|| bad("the release has no checksum for its package"))?;
-        let bytes = self.download(package, PACKED_BYTES).await?;
-        if !hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(&expected) {
+        let source = repository(source);
+        let on_page = if self.is_github(source)? {
+            self.on_page(source).await?
+        } else {
+            None
+        };
+        let package = match on_page {
+            Some(package) => package,
+            None => self.in_api(source).await?,
+        };
+        let bytes = self.download(&package.address, PACKED_BYTES).await?;
+        if !hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(&package.sum) {
             return Err(bad("the package does not match its checksum"));
         }
         self.open(bytes, Some(source.to_owned())).await
+    }
+
+    async fn latest(&self, source: &str) -> Outcome<String> {
+        let source = repository(source);
+        let tag = if self.is_github(source)? {
+            self.tag_on_page(source).await?
+        } else {
+            self.release(source).await?.tag_name
+        };
+        Ok(tag.trim_start_matches('v').to_owned())
     }
 
     async fn unpack(&self, bytes: Vec<u8>) -> Outcome<Unpacked> {
@@ -280,6 +360,27 @@ fn system() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
+/// The address of a repository without what people copy along with it.
+fn repository(source: &str) -> &str {
+    let source = source.trim().trim_end_matches('/');
+    source.trim_end_matches(".git")
+}
+
+/// How the name of a package for this system ends.
+fn ending() -> String {
+    format!("open-home-{}.tar.gz", system())
+}
+
+fn no_release() -> Failure {
+    bad("this repository does not exist or has no release yet")
+}
+
+fn no_package(ending: &str) -> Failure {
+    bad(format!(
+        "the latest release has no package for this system, {ending}"
+    ))
+}
+
 fn unreachable(error: reqwest::Error) -> Failure {
     Failure::new(
         FailureCode::Unavailable,
@@ -307,7 +408,7 @@ fn api_address(source: &str, plain: bool) -> Outcome<Url> {
     }
     let mut api = url.clone();
     if url.host_str() == Some("github.com") {
-        api.set_host(Some("api.github.com")).map_err(|_| wrong())?;
+        api.set_host(Some(GITHUB_API)).map_err(|_| wrong())?;
         api.set_path(&format!("/repos/{owner}/{name}/releases/latest"));
     } else {
         api.set_path(&format!("/api/v1/repos/{owner}/{name}/releases/latest"));
@@ -317,10 +418,11 @@ fn api_address(source: &str, plain: bool) -> Outcome<Url> {
     Ok(api)
 }
 
-fn sum_of(sums: &str, name: &str) -> Option<String> {
-    sums.lines().find_map(|line| {
-        let (sum, file) = line.split_once(char::is_whitespace)?;
-        (file.trim().trim_start_matches('*') == name).then(|| sum.to_owned())
+/// The names and the checksums in a list made by `sha256sum`.
+fn entries(sums: &str) -> impl Iterator<Item = (&str, &str)> {
+    sums.lines().filter_map(|line| {
+        let (sum, name) = line.split_once(char::is_whitespace)?;
+        Some((name.trim().trim_start_matches('*'), sum))
     })
 }
 
@@ -583,7 +685,7 @@ mod tests {
         if sum.is_some() {
             assets.push(asset(SUMS));
         }
-        let release = Arc::new(json!({ "assets": assets }));
+        let release = Arc::new(json!({ "tag_name": "v1.2.0", "assets": assets }));
         let sums = format!(
             "{}  other\n{} *{name}\n",
             "0".repeat(64),
@@ -608,12 +710,58 @@ mod tests {
         let source = serve(Some(right)).await;
         let unpacked = releases.fetch(&source).await.expect("fetch");
         assert_eq!(unpacked.source.as_deref(), source.strip_suffix(".git"));
+        assert_eq!(releases.latest(&source).await.expect("latest"), "1.2.0");
         for sum in [Some("0".repeat(64)), None] {
             let refused = releases
                 .fetch(&serve(sum).await)
                 .await
                 .expect_err("refused");
             assert!(refused.message.contains("checksum"), "{refused}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_release_is_found_without_the_api() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("bind");
+        let home = format!("http://{}", listener.local_addr().expect("address"));
+        let name = format!("lamps-{}", ending());
+        let sums = format!("1  lamps.dmg\n2 *{name}\n");
+        let to_tag = async || axum::response::Redirect::to("/me/bare/releases/tag/v1");
+        let to_list = async || axum::response::Redirect::to("/me/empty/releases");
+        let router = Router::new()
+            .route(
+                &format!("/me/lamps/releases/latest/download/{SUMS}"),
+                get(move || async move { sums }),
+            )
+            .route(
+                &format!("/me/other/releases/latest/download/{SUMS}"),
+                get(async || "1  other.dmg\n"),
+            )
+            .route("/me/bare/releases/latest", get(to_tag))
+            .route("/me/bare/releases/tag/v1", get(async || "a release"))
+            .route("/me/empty/releases/latest", get(to_list))
+            .route("/me/empty/releases", get(async || "nothing yet"));
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let directory = tempfile::tempdir().expect("directory");
+        let releases = releases(directory.path());
+        let find =
+            async |repository: &str| releases.on_page(&format!("{home}/me/{repository}")).await;
+        let expected = Package {
+            address: format!("{home}/me/lamps/releases/latest/download/{name}"),
+            sum: "2".to_owned(),
+        };
+        assert_eq!(find("lamps").await.expect("found"), Some(expected));
+        assert_eq!(find("bare").await.expect("no list"), None);
+        let tag = releases.tag_on_page(&format!("{home}/me/bare")).await;
+        assert_eq!(tag.expect("tag"), "v1");
+        for (repository, reason) in [
+            ("other", "no package for this system"),
+            ("empty", "no release yet"),
+            ("gone", "no release yet"),
+        ] {
+            let refused = find(repository).await.expect_err(repository);
+            assert!(refused.message.contains(reason), "{refused}");
         }
     }
 

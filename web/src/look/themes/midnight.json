@@ -1,0 +1,25 @@
+{
+  "name": "Midnight",
+  "light": {
+    "ink": "#0d1024",
+    "paper": "#fcfcff",
+    "tile": "#eff0f8",
+    "side": "#f6f6fc",
+    "menu": "#ffffff",
+    "accent": "#3346d3",
+    "signal": "#b93815",
+    "active": "#3346d3",
+    "energy": "#14804a"
+  },
+  "dark": {
+    "ink": "#f3f4ff",
+    "paper": "#000000",
+    "tile": "#121319",
+    "side": "#000000",
+    "menu": "#1b1c25",
+    "accent": "#a3b1ff",
+    "signal": "#ffab5e",
+    "active": "#8fa1ff",
+    "energy": "#4ade94"
+  }
+}

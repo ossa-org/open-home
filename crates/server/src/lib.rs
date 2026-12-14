@@ -4,10 +4,12 @@ mod answer;
 mod api;
 mod changes;
 mod config;
+mod door;
 mod guard;
 mod view;
 
 pub use config::{Config, secrets};
+pub use door::Door;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +18,7 @@ use axum::Router;
 use axum::http::{HeaderValue, header};
 use open_home_app::{Portal, PortalParts};
 use open_home_infrastructure::{
-    Folder, JsonCatalog, PostgresEngine, Processes, Releases, SqliteEngine,
+    Folder, JsonCatalog, OwnCertifier, PostgresEngine, Processes, Releases, SqliteEngine,
 };
 use open_home_protocol::{Failure, FailureCode};
 use tower_http::compression::CompressionLayer;
@@ -28,7 +30,7 @@ use crate::view::Tickets;
 
 const CARE_EVERY: Duration = Duration::from_secs(60);
 const DATABASE_TRIES: u32 = 30;
-const POLICY: &str = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
     object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
 /// What every handler can reach.
@@ -41,6 +43,23 @@ pub(crate) struct Server {
 
 /// Puts the portal together and starts its plugins.
 pub async fn open(config: &Config) -> Result<Arc<Portal>, String> {
+    let portal = connect(config).await?;
+    let keeper = portal.clone();
+    tokio::spawn(async move {
+        let mut due = tokio::time::interval(CARE_EVERY);
+        loop {
+            due.tick().await;
+            keeper.tend().await;
+            keeper.keep_safe().await;
+            keeper.watch_updates().await;
+            keeper.keep_certificate().await;
+        }
+    });
+    Ok(portal)
+}
+
+/// Puts the portal together, with everything standing still.
+pub async fn connect(config: &Config) -> Result<Arc<Portal>, String> {
     let secrets = secrets(&config.data)?;
     let packages = config.data.join("plugins");
     let files = config.data.join("files");
@@ -62,6 +81,7 @@ pub async fn open(config: &Config) -> Result<Arc<Portal>, String> {
             packages: releases.clone(),
             catalog: catalog.clone(),
             runner: processes.clone(),
+            certifier: Arc::new(OwnCertifier),
             secrets: secrets.clone(),
             database: config.database.clone(),
             backups: config.backups.clone(),
@@ -76,15 +96,6 @@ pub async fn open(config: &Config) -> Result<Arc<Portal>, String> {
             Err(failure) => return Err(failure.message),
         }
     };
-    let keeper = portal.clone();
-    tokio::spawn(async move {
-        let mut due = tokio::time::interval(CARE_EVERY);
-        loop {
-            due.tick().await;
-            keeper.tend().await;
-            keeper.keep_safe().await;
-        }
-    });
     Ok(portal)
 }
 

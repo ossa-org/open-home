@@ -1,20 +1,30 @@
 use std::fmt::Write;
 
-use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
-use chacha20poly1305::aead::{Aead, KeyInit};
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::aead::Aead;
 use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
+use hmac::{Hmac, KeyInit as _, Mac};
 use open_home_protocol::Failure;
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use crate::{Outcome, invalid};
 
 const NONCE_BYTES: usize = 12;
+const HASH_KIB: u32 = 64 * 1024;
+const HASH_PASSES: u32 = 3;
+const HASH_LANES: u32 = 1;
+const HASHES_AT_ONCE: usize = 2;
+
+/// Each hash takes a lot of memory on purpose, so only a few are made at a time.
+static HASHING: Semaphore = Semaphore::const_new(HASHES_AT_ONCE);
 
 /// Hashes passwords, makes tokens and seals addresses with the key of this home.
 #[derive(Clone)]
 pub struct Secrets {
     cipher: ChaCha20Poly1305,
+    stamps: Hmac<Sha256>,
 }
 
 impl std::fmt::Debug for Secrets {
@@ -29,6 +39,7 @@ impl Secrets {
     pub fn new(key: &[u8; Self::KEY_BYTES]) -> Self {
         Self {
             cipher: ChaCha20Poly1305::new(&Key::from(*key)),
+            stamps: stamps_of(key),
         }
     }
 
@@ -54,25 +65,54 @@ impl Secrets {
     }
 
     pub(crate) async fn hash(password: String) -> Outcome<String> {
-        tokio::task::spawn_blocking(move || {
-            Argon2::default()
+        Self::slowly(move || {
+            hasher()?
                 .hash_password(password.as_bytes())
                 .map(|hash| hash.to_string())
                 .map_err(Failure::failed)
         })
         .await
-        .map_err(Failure::failed)?
     }
 
     pub(crate) async fn fits(password: String, hash: String) -> Outcome<bool> {
-        tokio::task::spawn_blocking(move || {
+        Self::slowly(move || {
             let hash = PasswordHash::new(&hash).map_err(Failure::failed)?;
-            Ok(Argon2::default()
+            Ok(hasher()?
                 .verify_password(password.as_bytes(), &hash)
                 .is_ok())
         })
         .await
-        .map_err(Failure::failed)?
+    }
+
+    async fn slowly<T: Send + 'static>(
+        work: impl FnOnce() -> Outcome<T> + Send + 'static,
+    ) -> Outcome<T> {
+        let _turn = HASHING.acquire().await.map_err(Failure::failed)?;
+        let done = tokio::task::spawn_blocking(work).await;
+        done.map_err(Failure::failed)?
+    }
+
+    /// Whether a hash was made when less work was asked for.
+    pub(crate) fn is_dated(hash: &str) -> bool {
+        let cost = format!("m={HASH_KIB},t={HASH_PASSES},p={HASH_LANES}");
+        !hash.split('$').any(|part| part == cost)
+    }
+
+    /// A stamp that only this home can put on a text.
+    pub(crate) fn stamp(&self, text: &str) -> String {
+        hex(&self
+            .stamps
+            .clone()
+            .chain_update(text)
+            .finalize()
+            .into_bytes())
+    }
+
+    pub(crate) fn is_stamped(&self, text: &str, stamp: &str) -> bool {
+        unhex(stamp).is_some_and(|stamp| {
+            let made = self.stamps.clone().chain_update(text);
+            made.verify_slice(&stamp).is_ok()
+        })
     }
 
     pub(crate) fn seal(&self, text: &str) -> Outcome<String> {
@@ -96,6 +136,23 @@ impl Secrets {
             .map_err(|_| broken())?;
         String::from_utf8(text).map_err(|_| broken())
     }
+}
+
+fn hasher() -> Outcome<Argon2<'static>> {
+    let cost = Params::new(HASH_KIB, HASH_PASSES, HASH_LANES, None).map_err(Failure::failed)?;
+    Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, cost))
+}
+
+/// Stamps have a key of their own, made from the key of the home.
+fn stamps_of(key: &[u8; Secrets::KEY_BYTES]) -> Hmac<Sha256> {
+    let whole = keyed(key).chain_update("stamps").finalize();
+    keyed(&whole.into_bytes().into())
+}
+
+fn keyed(key: &[u8; Secrets::KEY_BYTES]) -> Hmac<Sha256> {
+    let mut block = [0; 64];
+    block[..key.len()].copy_from_slice(key);
+    Hmac::new(&block.into())
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -145,5 +202,25 @@ mod tests {
                 .await
                 .expect("check")
         );
+    }
+
+    #[tokio::test]
+    async fn a_hash_from_before_is_made_again() {
+        let dated = Argon2::default().hash_password(b"old").expect("hash");
+        let dated = dated.to_string();
+        assert!(Secrets::is_dated(&dated));
+        assert!(Secrets::fits("old".to_owned(), dated).await.expect("fits"));
+        let hash = Secrets::hash("old".to_owned()).await.expect("hash");
+        assert!(!Secrets::is_dated(&hash), "{hash}");
+    }
+
+    #[test]
+    fn a_stamp_belongs_to_one_text_and_one_home() {
+        let secrets = Secrets::new(&[7; 32]);
+        let stamp = secrets.stamp("ala");
+        assert!(secrets.is_stamped("ala", &stamp));
+        assert!(!secrets.is_stamped("ola", &stamp));
+        assert!(!secrets.is_stamped("ala", ""));
+        assert!(!Secrets::new(&[8; 32]).is_stamped("ala", &stamp));
     }
 }

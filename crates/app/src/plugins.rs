@@ -38,6 +38,7 @@ impl Default for Choices {
 pub struct PluginView {
     #[serde(flatten)]
     pub record: PluginRecord,
+    pub update: Option<String>,
     pub health: Health,
     pub numbers: PluginNumbers,
 }
@@ -146,6 +147,7 @@ impl Portal {
         let id = &record.manifest.id;
         PluginView {
             record: record.clone(),
+            update: self.updates.newer_than(id, &record.manifest.version),
             health: self.supervisor.health(id),
             numbers: self.meter.numbers(id),
         }

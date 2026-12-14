@@ -1,20 +1,36 @@
 services:
   open-home:
     environment:
-      OPEN_HOME_DATABASE: postgres://open-home:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/open-home
+      OPEN_HOME_DATABASE: postgres://open-home@postgres:5432/open-home
+      OPEN_HOME_DATABASE_PASSWORD_FILE: /run/postgres/password
+    volumes:
+      - postgres-password:/run/postgres:ro
     depends_on:
       - postgres
+
+  postgres-password:
+    image: postgres:18-alpine
+    entrypoint: ["sh", "-c"]
+    command:
+      - umask 077; test -s /secret/password || head -c 32 /dev/urandom | sha256sum | cut -d ' ' -f 1 > /secret/password; chown postgres /secret /secret/password
+    volumes:
+      - postgres-password:/secret
 
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: open-home
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+      POSTGRES_PASSWORD_FILE: /secret/password
     ports:
       - 127.0.0.1:5432:5432
     volumes:
       - postgres:/var/lib/postgresql
+      - postgres-password:/secret:ro
+    depends_on:
+      postgres-password:
+        condition: service_completed_successfully
 
 volumes:
   postgres:
+  postgres-password:

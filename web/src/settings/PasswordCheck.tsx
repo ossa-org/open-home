@@ -1,0 +1,56 @@
+import { useState, type FormEvent } from "react";
+import { Dialog } from "../Dialog";
+import { useWork } from "../hooks";
+import { t } from "../i18n";
+
+type PasswordCheckProps = {
+  title: string;
+  text?: string;
+  action: string;
+  name: string;
+  onCheck: (password: string) => Promise<unknown>;
+  onClose: () => void;
+};
+
+/** Asks for the password before something about the safety of an account changes. */
+export function PasswordCheck({ title, text, action, name, onCheck, onClose }: PasswordCheckProps) {
+  const [password, setPassword] = useState("");
+  const { busy, problem, run, clear } = useWork();
+
+  const check = (event: FormEvent) => {
+    event.preventDefault();
+    void run(() => onCheck(password));
+  };
+
+  return (
+    <Dialog label={title} onClose={onClose}>
+      <form className="dialog-form" onSubmit={check} onChange={clear}>
+        <h2>{title}</h2>
+        {text && <p>{text}</p>}
+        <input type="text" className="file" name="username" autoComplete="username" defaultValue={name} tabIndex={-1} aria-hidden="true" />
+        <input
+          className="field"
+          type="password"
+          aria-label={t("Current password")}
+          placeholder={t("Current password")}
+          autoComplete="current-password"
+          required
+          autoFocus
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+        />
+        <p className="problem" role="alert">
+          {problem}
+        </p>
+        <div className="dialog-actions">
+          <button type="button" className="push" onClick={onClose}>
+            {t("Cancel")}
+          </button>
+          <button type="submit" className="push push-main" disabled={busy}>
+            {action}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

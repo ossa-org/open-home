@@ -55,6 +55,14 @@ Each has a size, and settings with a preview. Drag a widget to move it, on a pho
 
 A role says what a person may view, control or manage: a plugin, an area, or one thing. Nothing is open by default, and what somebody may not see is not there for them.
 
+### Keep strangers out
+
+Passwords are hashed with Argon2id, and one that is easy to guess is refused. Each try has to solve an [ALTCHA](https://altcha.org) puzzle, in the browser and without a service outside. Everything goes over HTTPS, and plain HTTP leads there. On top of that every person can switch on codes from an authenticator app, with recovery codes to write down, or use passkeys.
+
+### Make it yours
+
+Light or dark, in one of six themes. A theme is one file with colours, and [a new one](web/src/look/README.md) is a copy of it.
+
 ### Keep your data
 
 It is in a SQLite file, or in Postgres when you prefer. Plugins are backed up on a schedule, and a backup also opens in the standalone app of that plugin.
@@ -91,12 +99,13 @@ docker compose -f compose.yaml -f compose.linux.yaml up -d
 
 Without it, and on macOS and Windows, you type the address of a device. Docker keeps broadcasts of your network away from a container there.
 
-Open `http://<address of the machine>:8080`, choose a name and a password, and you are in.
+Open `https://<address of the machine>:8443`, choose a name and a password, and you are in. Keys, certificate and all other secrets are made at the first start, and there is nothing to fill in.
 
-Two things to know:
+Things to know:
 
-- Keep a copy of `/data/secret.key`. Saved database addresses cannot be read without it, and it is in no backup.
-- To install Open Home as an app on a phone, a browser asks for HTTPS, which a reverse proxy or Tailscale gives you. Without it, open the same address in the browser.
+- The browser warns once, because the portal made its certificate itself. With a certificate of your own, or behind a reverse proxy, it does not.
+- Keep a copy of `/data/secret.key`. Saved database addresses and the codes of two-step sign-in cannot be read without it, and it is in no backup.
+- To install Open Home as an app on a phone, a browser asks for a certificate it trusts. Without one, open the same address in the browser.
 
 ### Adding a plugin
 
@@ -112,13 +121,41 @@ docker build -f crates/plugin/Dockerfile --output type=local,dest=package .
 
 Open Home checks that it fits this version and your machine before you can install it, and takes it away again when it does not run. Its database and backup place can be chosen there, or changed later. A plugin is somebody else's code inside your network, so install only what you trust.
 
+### Open to the internet
+
+A VPN such as Tailscale keeps the portal off the internet and is the safest way to reach it from outside. To open it to everybody anyway:
+
+1. Create the first account before it can be reached from outside.
+2. Put a reverse proxy in front, under a domain name. It connects to `https://<address of the machine>:8443`, or to the same port with plain HTTP when it sends `X-Forwarded-Proto: https`. It has to pass on the `Host` header.
+3. Let only the proxy reach the port of the portal.
+4. Under **Settings, You**, switch on two-step sign-in, and have everybody else do the same. A passkey signs in without a password or a code. It belongs to the domain name, and the password stays a way in beside it.
+
+Somebody who lost their phone and their recovery codes gets in again when an administrator resets their protection under **People**. When nobody can, this gives a person a new password and takes their two-step sign-in and passkeys away:
+
+```bash
+docker compose stop
+docker compose run --rm open-home recover Ala
+docker compose up -d
+```
+
+### The certificate
+
+The portal makes two at the first start and renews them by itself, with new keys. One is signed with ML-DSA, which a quantum computer cannot forge. The other has an ECDSA key, for browsers and proxies that do not know ML-DSA yet, which today is every browser. Each gets the best one it understands.
+
+The keys of a connection are agreed with ML-KEM and X25519 together wherever the other side can. Only TLS 1.3 is spoken.
+
+Under **Settings, System** an administrator can renew the certificate at any time, or use another one from a file. The portal does not renew that one.
+
 ### Settings
+
+None of these is needed.
 
 | Setting | What it does |
 | --- | --- |
-| `OPEN_HOME_PORT` | The port of the portal, `8080` by default. This one goes into `.env` |
-| `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8080` in the container |
+| `OPEN_HOME_PORT` | The port of the portal, `8443` by default, for `docker compose` |
+| `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8443` in the container |
 | `OPEN_HOME_DATABASE` | `postgres://...` for the portal's own data instead of the SQLite file |
+| `OPEN_HOME_DATABASE_PASSWORD_FILE` | A file with the password of that database, instead of one in the address |
 | `OPEN_HOME_BACKUPS` | The folder of the first backup place, `/backups` in the container |
 | `OPEN_HOME_METRICS_TOKEN` | Opens `/metrics` for Prometheus, with this as the bearer token |
 | `OPEN_HOME_CATALOG` | The address of another catalog, a file like [catalog.json](catalog.json) |
@@ -126,9 +163,10 @@ Open Home checks that it fits this version and your machine before you can insta
 
 ### Nightly
 
-Every night the newest `main` becomes an image, when something changed. To run it, put `OPEN_HOME_TAG=nightly` into `.env`, and use this to get it and to update it:
+Every night the newest `main` becomes an image, when something changed. This gets it, and updates it later:
 
 ```bash
+export OPEN_HOME_TAG=nightly
 docker compose pull
 docker compose up -d
 ```
@@ -137,13 +175,13 @@ Make a backup first. An older version may not read the data of a newer one.
 
 ### Postgres
 
-**To use Postgres for everything**, put `POSTGRES_PASSWORD=...` into `.env` and run:
+**To use Postgres for everything**, run this. Its password is made at the first start:
 
 ```bash
 docker compose -f compose.yaml -f compose.postgres.yaml up -d
 ```
 
-On Linux, `-f compose.linux.yaml` goes with it as well. A Postgres server you already have is added under **Settings, Storage** instead.
+On Linux, `-f compose.linux.yaml` goes with it as well. A Postgres server you already have is added under **Settings, System** instead.
 
 Each plugin can be moved to a database added there, and back.
 
@@ -158,6 +196,8 @@ You need Rust 1.94 or newer, Node 22 or newer, and pnpm 12. The checks are in [A
 | [Things and a bus](docs/decisions/things-and-a-bus.md) | Why components describe themselves instead of having a fixed type |
 | [Plugins as processes](docs/decisions/plugins-as-processes.md) | How a plugin runs, and how it is kept apart |
 | [Documents for storage](docs/decisions/documents-for-storage.md) | Why a plugin never speaks SQL, and how a backup moves between an app and a plugin |
+| [Sign-in](docs/decisions/sign-in.md) | How an account is protected, and what was left out |
+| [HTTPS](docs/decisions/https.md) | Where the certificate comes from, and why there is one port |
 | [One app, two hosts](docs/decisions/one-app-two-hosts.md) | How an app is both standalone and a plugin, and which repository holds what |
 
 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the work by you, as defined in the Apache-2.0 license, shall be dual licensed as below, without any additional terms or conditions.
@@ -172,3 +212,11 @@ Licensed under either of
 - Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
 
 at your option. SPDX: `MIT OR Apache-2.0`.
+
+## Contributors
+
+Everyone who has changed something here. A report about a device or a plugin counts just as much.
+
+<a href="https://github.com/ossa-org/open-home/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=ossa-org/open-home&max=100&columns=12" alt="The people who have contributed to Open Home">
+</a>

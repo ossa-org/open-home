@@ -5,8 +5,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::{Json, Router, middleware};
 use open_home_app::{
-    AppLink, AuditEntry, BackupFile, Board, Choices, LogEntry, NewPerson, Offer, Place, PluginView,
-    Role, Shown, SignedIn, Span, Unpacked,
+    AppLink, AuditEntry, BackupFile, Board, Certificate, CertificateView, Challenge, Choices,
+    CodeSetup, Entry, Key, LogEntry, Look, NewPerson, Notice, Offer, PasskeyQuestion, Payload,
+    Place, PluginView, Protection, PublicKeyCredential, RegisterPublicKeyCredential, Role, Shown,
+    SignedIn, Span, Unpacked,
 };
 use open_home_protocol::{Access, Act, Failure, FailureCode, Manifest, PluginId};
 use serde::{Deserialize, Serialize};
@@ -15,7 +17,7 @@ use serde_json::{Value, json};
 use crate::Server;
 use crate::answer::{Answer, finish};
 use crate::changes;
-use crate::guard::{Admin, Who, cookie, same_site};
+use crate::guard::{Admin, Who, cookies, device, origin, same_site};
 
 const PACKAGE_BYTES: usize = 200 * 1024 * 1024;
 const AUDIT_SHOWN: usize = 200;
@@ -24,8 +26,29 @@ pub fn routes(server: Server) -> Router {
     Router::new()
         .route("/api/state", get(state))
         .route("/api/settle-in", post(settle_in))
+        .route("/api/puzzle", get(puzzle))
         .route("/api/session", post(sign_in).delete(sign_out))
+        .route("/api/session/code", post(give_code))
+        .route(
+            "/api/session/passkey",
+            post(ask_for_passkey).put(use_passkey),
+        )
+        .route("/api/session/others", delete(sign_out_others))
+        .route("/api/protection", get(protection))
+        .route(
+            "/api/protection/codes",
+            post(begin_codes).put(add_codes).delete(remove_codes),
+        )
+        .route("/api/protection/recovery", post(renew_codes))
+        .route(
+            "/api/protection/passkeys",
+            post(begin_passkey).put(add_passkey),
+        )
+        .route("/api/protection/passkeys/{passkey}", delete(remove_passkey))
+        .route("/api/notices/{notice}", delete(hide))
         .route("/api/password", put(change_password))
+        .route("/api/language", put(change_language))
+        .route("/api/look", put(change_look))
         .route("/api/apps", get(apps))
         .route("/api/things", get(things))
         .route("/api/changes", get(changes::follow))
@@ -54,9 +77,16 @@ pub fn routes(server: Server) -> Router {
         .route("/api/people/{person}", delete(remove_person))
         .route("/api/people/{person}/role", put(change_role))
         .route("/api/people/{person}/password", put(set_password))
+        .route("/api/people/{person}/protection", delete(unguard))
         .route("/api/roles", get(roles).post(add_role))
         .route("/api/roles/{role}", put(save_role).delete(remove_role))
         .route("/api/places", get(places))
+        .route(
+            "/api/certificate",
+            get(certificate)
+                .post(renew_certificate)
+                .put(replace_certificate),
+        )
         .route("/api/databases", post(add_database))
         .route("/api/databases/{place}", delete(remove_database))
         .route("/api/backup-places", post(add_backup_place))
@@ -83,7 +113,8 @@ async fn nothing() -> StatusCode {
 #[serde(rename_all = "camelCase")]
 struct StateOfHome {
     settled: bool,
-    version: &'static str,
+    passkeys: bool,
+    version: Option<&'static str>,
     me: Option<Me>,
 }
 
@@ -92,16 +123,39 @@ struct Me {
     id: String,
     name: String,
     admin: bool,
+    language: Option<String>,
+    look: Option<Look>,
+    hidden: Vec<Notice>,
+    weak: bool,
+    guarded: bool,
 }
 
-async fn state(State(server): State<Server>, who: Result<Who, StatusCode>) -> Json<StateOfHome> {
+#[derive(Deserialize)]
+struct Door {
+    #[serde(default)]
+    at: String,
+}
+
+/// What everybody may know, and for who signed in also who they are. Strangers do not learn the
+/// version.
+async fn state(
+    State(server): State<Server>,
+    Query(door): Query<Door>,
+    who: Result<Who, StatusCode>,
+) -> Json<StateOfHome> {
     Json(StateOfHome {
         settled: !server.portal.people.is_empty(),
-        version: env!("CARGO_PKG_VERSION"),
+        passkeys: server.portal.people.knows_passkeys(&door.at),
+        version: who.is_ok().then_some(env!("CARGO_PKG_VERSION")),
         me: who.ok().map(|Who(who)| Me {
             admin: who.administers(),
             id: who.id,
             name: who.principal.name,
+            language: who.language,
+            look: who.look,
+            hidden: who.hidden,
+            weak: who.weak,
+            guarded: who.guarded,
         }),
     })
 }
@@ -110,17 +164,32 @@ async fn state(State(server): State<Server>, who: Result<Who, StatusCode>) -> Js
 struct Credentials {
     name: String,
     password: String,
+    puzzle: Payload,
 }
 
-async fn settle_in(
-    State(server): State<Server>,
-    headers: HeaderMap,
-    Json(new): Json<Credentials>,
-) -> Answer<Response> {
-    let token = server.portal.people.settle_in(&new.name, new.password);
-    let token = token.await?;
+#[derive(Deserialize)]
+struct FirstPerson {
+    name: String,
+    password: String,
+    language: Option<String>,
+}
+
+async fn settle_in(State(server): State<Server>, Json(new): Json<FirstPerson>) -> Answer<Response> {
+    let people = &server.portal.people;
+    let key = people
+        .settle_in(&new.name, new.password, new.language)
+        .await?;
     note(&server, &new.name, "settle in", "open-home", "done");
-    Ok((DONE, cookie(&headers, Some(&token))).into_response())
+    Ok((DONE, cookies(Some(&key))).into_response())
+}
+
+async fn puzzle(State(server): State<Server>) -> Reply<Challenge> {
+    Ok(Json(server.portal.people.puzzle().await?))
+}
+
+#[derive(Serialize)]
+struct CodeWanted {
+    pass: String,
 }
 
 async fn sign_in(
@@ -128,20 +197,191 @@ async fn sign_in(
     headers: HeaderMap,
     Json(who): Json<Credentials>,
 ) -> Answer<Response> {
-    let token = server.portal.people.sign_in(&who.name, who.password).await;
-    let outcome = token.as_ref().map_or("refused", |_| "done");
+    let people = &server.portal.people;
+    people.puzzles.check(&who.puzzle)?;
     let name: String = who.name.chars().take(40).collect();
+    let entry = people
+        .sign_in(&who.name, who.password, device(&headers))
+        .await;
+    let outcome = match &entry {
+        Ok(Entry::In(_)) => "done",
+        Ok(Entry::Code(_)) => "code asked",
+        Err(_) => "refused",
+    };
     note(&server, &name, "sign in", "open-home", outcome);
-    Ok((DONE, cookie(&headers, Some(&token?))).into_response())
+    Ok(match entry? {
+        Entry::In(key) => (DONE, cookies(Some(&key))).into_response(),
+        Entry::Code(pass) => Json(CodeWanted { pass }).into_response(),
+    })
 }
 
-async fn sign_out(
+/// Lets somebody in and writes it down.
+fn enter(server: &Server, how: &str, key: &Key) -> Response {
+    if let Some(who) = server.portal.people.recognize(&key.session) {
+        guarded(server, &who, how);
+    }
+    (DONE, cookies(Some(key))).into_response()
+}
+
+#[derive(Deserialize)]
+struct CodeGiven {
+    pass: String,
+    code: String,
+}
+
+async fn give_code(State(server): State<Server>, Json(given): Json<CodeGiven>) -> Answer<Response> {
+    let people = &server.portal.people;
+    let name = people.halfway(&given.pass);
+    let key = people.give_code(&given.pass, &given.code).await;
+    if let (Err(_), Some(name)) = (&key, name) {
+        note(&server, &name, "give code", "open-home", "refused");
+    }
+    Ok(enter(&server, "give code", &key?))
+}
+
+async fn ask_for_passkey(
     State(server): State<Server>,
     headers: HeaderMap,
-    Who(who): Who,
+) -> Reply<PasskeyQuestion> {
+    let question = server.portal.people.ask_for_passkey(origin(&headers))?;
+    Ok(Json(question))
+}
+
+#[derive(Deserialize)]
+struct PasskeyUsed {
+    pass: String,
+    answer: PublicKeyCredential,
+}
+
+async fn use_passkey(
+    State(server): State<Server>,
+    Json(used): Json<PasskeyUsed>,
 ) -> Answer<Response> {
+    let people = &server.portal.people;
+    let key = people
+        .sign_in_with_passkey(&used.pass, &used.answer)
+        .await?;
+    Ok(enter(&server, "use passkey", &key))
+}
+
+async fn sign_out_others(State(server): State<Server>, Who(who): Who) -> Answer<StatusCode> {
+    server.portal.people.sign_out_others(&who).await?;
+    guarded(&server, &who, "sign out other devices");
+    Ok(DONE)
+}
+
+fn guarded(server: &Server, who: &SignedIn, what: &str) {
+    note(server, &who.principal.name, what, "open-home", "done");
+}
+
+async fn protection(State(server): State<Server>, Who(who): Who) -> Json<Protection> {
+    Json(server.portal.people.protection(&who))
+}
+
+#[derive(Deserialize)]
+struct Confirmed {
+    password: String,
+}
+
+async fn begin_codes(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(confirmed): Json<Confirmed>,
+) -> Reply<CodeSetup> {
+    let people = &server.portal.people;
+    Ok(Json(people.begin_codes(&who, confirmed.password).await?))
+}
+
+async fn add_codes(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(given): Json<CodeGiven>,
+) -> Reply<Vec<String>> {
+    let people = &server.portal.people;
+    let codes = people.add_codes(&who, &given.pass, &given.code).await?;
+    guarded(&server, &who, "turn on second step");
+    Ok(Json(codes))
+}
+
+async fn remove_codes(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(confirmed): Json<Confirmed>,
+) -> Answer<StatusCode> {
+    let people = &server.portal.people;
+    people.remove_codes(&who, confirmed.password).await?;
+    guarded(&server, &who, "turn off second step");
+    Ok(DONE)
+}
+
+async fn renew_codes(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(confirmed): Json<Confirmed>,
+) -> Reply<Vec<String>> {
+    let people = &server.portal.people;
+    let codes = people.renew_codes(&who, confirmed.password).await?;
+    guarded(&server, &who, "make recovery codes");
+    Ok(Json(codes))
+}
+
+async fn begin_passkey(
+    State(server): State<Server>,
+    Who(who): Who,
+    headers: HeaderMap,
+    Json(confirmed): Json<Confirmed>,
+) -> Reply<PasskeyQuestion> {
+    let people = &server.portal.people;
+    let question = people.begin_passkey(&who, confirmed.password, origin(&headers));
+    Ok(Json(question.await?))
+}
+
+#[derive(Deserialize)]
+struct NewPasskey {
+    pass: String,
+    name: String,
+    answer: RegisterPublicKeyCredential,
+}
+
+async fn add_passkey(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(new): Json<NewPasskey>,
+) -> Answer<StatusCode> {
+    let people = &server.portal.people;
+    people
+        .add_passkey(&who, &new.pass, &new.name, &new.answer)
+        .await?;
+    guarded(&server, &who, "add passkey");
+    Ok(DONE)
+}
+
+async fn remove_passkey(
+    State(server): State<Server>,
+    Who(who): Who,
+    Path(passkey): Path<String>,
+    Json(confirmed): Json<Confirmed>,
+) -> Answer<StatusCode> {
+    let people = &server.portal.people;
+    people
+        .remove_passkey(&who, confirmed.password, &passkey)
+        .await?;
+    guarded(&server, &who, "remove passkey");
+    Ok(DONE)
+}
+
+async fn hide(
+    State(server): State<Server>,
+    Who(who): Who,
+    Path(notice): Path<Notice>,
+) -> Answer<StatusCode> {
+    server.portal.people.hide(&who.id, notice).await?;
+    Ok(DONE)
+}
+
+async fn sign_out(State(server): State<Server>, Who(who): Who) -> Answer<Response> {
     server.portal.people.sign_out(&who).await?;
-    Ok((DONE, cookie(&headers, None)).into_response())
+    Ok((DONE, cookies(None)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -156,7 +396,7 @@ async fn change_password(
     Json(change): Json<PasswordChange>,
 ) -> Answer<StatusCode> {
     let people = &server.portal.people;
-    people.confirm(&who.id, change.current).await?;
+    people.confirm(&who, change.current).await?;
     people
         .change_password(&who.id, change.password, Some(&who.session))
         .await?;
@@ -167,6 +407,30 @@ async fn change_password(
         "open-home",
         "done",
     );
+    Ok(DONE)
+}
+
+#[derive(Deserialize)]
+struct NewLanguage {
+    language: String,
+}
+
+async fn change_language(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(new): Json<NewLanguage>,
+) -> Answer<StatusCode> {
+    let people = &server.portal.people;
+    people.change_language(&who.id, new.language).await?;
+    Ok(DONE)
+}
+
+async fn change_look(
+    State(server): State<Server>,
+    Who(who): Who,
+    Json(look): Json<Look>,
+) -> Answer<StatusCode> {
+    server.portal.people.change_look(&who.id, look).await?;
     Ok(DONE)
 }
 
@@ -467,6 +731,7 @@ struct PersonView {
     id: String,
     name: String,
     role: String,
+    guarded: bool,
 }
 
 async fn people(State(server): State<Server>, _: Admin) -> Json<Vec<PersonView>> {
@@ -479,6 +744,7 @@ async fn people(State(server): State<Server>, _: Admin) -> Json<Vec<PersonView>>
             id: person.id.clone(),
             name: person.name.clone(),
             role: person.role.clone(),
+            guarded: server.portal.people.is_guarded(&person.id),
         })
         .collect();
     people.sort_by_key(|person| person.name.to_lowercase());
@@ -544,6 +810,17 @@ async fn set_password(
             .await
     };
     change(&server, &who, "set password", &on, work).await?;
+    Ok(DONE)
+}
+
+async fn unguard(
+    State(server): State<Server>,
+    Admin(who): Admin,
+    Path(person): Path<String>,
+) -> Answer<StatusCode> {
+    let (portal, on) = (server.portal.clone(), person.clone());
+    let work = async move { portal.people.unguard(&person).await };
+    change(&server, &who, "reset protection", &on, work).await?;
     Ok(DONE)
 }
 
@@ -621,6 +898,28 @@ async fn places(State(server): State<Server>, _: Admin) -> Json<PlacesView> {
         kinds_of_databases: portal.kinds_of_databases(),
         kinds_of_backup_places: portal.kinds_of_backup_places(),
     })
+}
+
+async fn certificate(State(server): State<Server>, _: Admin) -> Json<Option<CertificateView>> {
+    Json(server.portal.certificates.view())
+}
+
+async fn renew_certificate(State(server): State<Server>, Admin(who): Admin) -> Answer<StatusCode> {
+    let portal = server.portal.clone();
+    let work = async move { portal.certificates.renew().await };
+    change(&server, &who, "renew certificate", "open-home", work).await?;
+    Ok(DONE)
+}
+
+async fn replace_certificate(
+    State(server): State<Server>,
+    Admin(who): Admin,
+    Json(own): Json<Certificate>,
+) -> Answer<StatusCode> {
+    let portal = server.portal.clone();
+    let work = async move { portal.certificates.replace(own).await };
+    change(&server, &who, "replace certificate", "open-home", work).await?;
+    Ok(DONE)
 }
 
 #[derive(Deserialize)]

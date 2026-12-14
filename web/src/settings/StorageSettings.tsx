@@ -1,18 +1,22 @@
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { ask, upload } from "../api";
 import { Confirm, Dialog } from "../Dialog";
 import { useLoad, useWork } from "../hooks";
-import { Toast } from "../Toast";
+import { Skeleton } from "../Skeleton";
 import type { Place, Places } from "../types";
+import { CertificateGroup } from "./CertificateGroup";
 import { FileButton } from "./FileButton";
+import { tellProblem } from "../Toasts";
 import { Group } from "./Group";
+import { t, word } from "../i18n";
 
 const OWN = "open-home";
 
 const KINDS: Record<string, { name: string; example: string }> = {
   sqlite: { name: "SQLite", example: "/data/plugins.sqlite3" },
   postgres: { name: "Postgres", example: "postgres://user:password@host/database" },
-  folder: { name: "Folder", example: "/backups" },
+  folder: { name: word("Folder"), example: "/backups" },
 };
 
 type Shelf = {
@@ -23,38 +27,36 @@ type Shelf = {
   kinds: string[];
 };
 
-const kindOf = (place: Place) => KINDS[place.kind]?.name ?? place.kind;
+const kindOf = (place: Place) => t(KINDS[place.kind]?.name ?? place.kind);
 
 /** Where data and backups can go. Each plugin chooses one of each. */
 export function StorageSettings() {
-  const { value: places, reload } = useLoad<Places>("places");
+  const { value: places, problem: missing } = useLoad<Places>("places");
   const [adding, setAdding] = useState<Shelf>();
   const [removing, setRemoving] = useState<{ shelf: Shelf; place: Place }>();
-  const [note, setNote] = useState<string>();
-  const { busy, problem, run } = useWork();
-  const shelves: Shelf[] = places
-    ? [
-        {
-          path: "databases",
-          title: "Databases",
-          add: "Add database",
-          places: places.databases,
-          kinds: places.kindsOfDatabases,
-        },
-        {
-          path: "backup-places",
-          title: "Backup locations",
-          add: "Add location",
-          places: places.backupPlaces,
-          kinds: places.kindsOfBackupPlaces,
-        },
-      ]
-    : [];
+  const { busy, run } = useWork(tellProblem);
+  const shelves: Shelf[] = [
+    {
+      path: "databases",
+      title: t("Databases"),
+      add: t("Add database"),
+      places: places?.databases ?? [],
+      kinds: places?.kindsOfDatabases ?? [],
+    },
+    {
+      path: "backup-places",
+      title: t("Backup locations"),
+      add: t("Add location"),
+      places: places?.backupPlaces ?? [],
+      kinds: places?.kindsOfBackupPlaces ?? [],
+    },
+  ];
 
   return (
     <>
       {shelves.map((shelf) => (
         <Group key={shelf.path} title={shelf.title}>
+          {!places && <Skeleton problem={missing} />}
           {shelf.places.map((place) =>
             place.id === OWN ? (
               <div key={place.id} className="line">
@@ -74,52 +76,47 @@ export function StorageSettings() {
               </button>
             ),
           )}
-          <button type="button" className="line line-action" onClick={() => setAdding(shelf)}>
+          <button type="button" className="line line-action" disabled={!places} onClick={() => setAdding(shelf)}>
             {shelf.add}
           </button>
         </Group>
       ))}
-      <Group title="People and dashboards">
+      <CertificateGroup />
+      <Group title={t("People and dashboards")}>
         <div className="line-pair">
           <FileButton
             className="line line-action"
             accept=".openhome,application/json"
             disabled={busy}
             onFile={(file) => {
-              setNote(undefined);
-              void run(() => upload("archive", file)).then((done) => setNote(done ? "Imported" : undefined));
+              void run(() => upload("archive", file)).then((done) => done && toast.success(t("Imported")));
             }}
           >
-            Import
+            {t("Import")}
           </FileButton>
           <a className="line line-action" href="/api/archive" download>
-            Export
+            {t("Export")}
           </a>
         </div>
       </Group>
-      <Toast text={problem ?? note} isProblem={problem !== undefined} />
       {removing && (
         <Confirm
           title={removing.place.name}
-          text="Stored data is not deleted."
-          action="Remove"
+          text={t("Stored data is not deleted.")}
+          action={t("Remove")}
           busy={busy}
           onClose={() => setRemoving(undefined)}
           onConfirm={() =>
-            void run(() => ask("DELETE", `${removing.shelf.path}/${removing.place.id}`)).then(() => {
-              setRemoving(undefined);
-              void reload();
-            })
+            void run(() => ask("DELETE", `${removing.shelf.path}/${removing.place.id}`)).then(() =>
+              setRemoving(undefined),
+            )
           }
         />
       )}
       {adding && (
         <AddPlace
           shelf={adding}
-          onClose={() => {
-            setAdding(undefined);
-            void reload();
-          }}
+          onClose={() => setAdding(undefined)}
         />
       )}
     </>
@@ -144,18 +141,18 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
       <form className="dialog-form" onSubmit={(event) => void add(event)}>
         <h2>{shelf.add}</h2>
         {shelf.kinds.length > 1 && (
-          <div className="tabs" role="group" aria-label="Kind">
+          <div className="tabs" role="group" aria-label={t("Kind")}>
             {shelf.kinds.map((one) => (
               <button key={one} type="button" aria-pressed={one === kind} onClick={() => setKind(one)}>
-                {KINDS[one]?.name ?? one}
+                {t(KINDS[one]?.name ?? one)}
               </button>
             ))}
           </div>
         )}
         <input
           className="field"
-          aria-label="Name"
-          placeholder="Name"
+          aria-label={t("Name")}
+          placeholder={t("Name")}
           autoComplete="off"
           required
           maxLength={40}
@@ -164,7 +161,7 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
         />
         <input
           className="field"
-          aria-label="Address"
+          aria-label={t("Address")}
           placeholder={KINDS[kind]?.example}
           autoComplete="off"
           autoCapitalize="none"
@@ -179,10 +176,10 @@ function AddPlace({ shelf, onClose }: { shelf: Shelf; onClose: () => void }) {
         </p>
         <div className="dialog-actions">
           <button type="button" className="push" onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button type="submit" className="push push-main" disabled={busy}>
-            {busy ? "Trying" : "Add"}
+            {busy ? t("Trying") : t("Add")}
           </button>
         </div>
       </form>

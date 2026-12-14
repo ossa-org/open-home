@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useReducer } from "react";
 import { get } from "./api";
 import { BoardScreen } from "./boards/BoardScreen";
-import { forgetBoards } from "./boards/useBoards";
 import { HOME } from "./boards/widgets";
-import { Entrance } from "./Entrance";
+import { Entrance } from "./door/Entrance";
+import { onLanguage, speak, t } from "./i18n";
+import { wear } from "./look";
 import { Logo } from "./Logo";
 import { PluginView } from "./PluginView";
 import { useRoute } from "./router";
@@ -13,72 +15,76 @@ import { follow, unfollow } from "./things/store";
 import type { Me, StateOfHome } from "./types";
 
 const RETRY_MS = 3000;
+const STATE = ["state"];
+
+async function readState(): Promise<StateOfHome> {
+  const state = await get<StateOfHome>(`state?at=${encodeURIComponent(window.location.origin)}`);
+  if (state.me?.language) {
+    await speak(state.me.language);
+  }
+  if (state.me) {
+    wear(state.me.look);
+  }
+  return state;
+}
 
 export function App() {
-  const [state, setState] = useState<StateOfHome>();
-  const [isAway, setAway] = useState(false);
+  const queries = useQueryClient();
   const route = useRoute();
+  const [, draw] = useReducer((times: number) => times + 1, 0);
+  const { data: state, isError } = useQuery({
+    queryKey: STATE,
+    queryFn: readState,
+    retry: false,
+    refetchInterval: (query) => (query.state.data ? false : RETRY_MS),
+  });
 
-  const reload = useCallback(async () => {
-    try {
-      setState(await get<StateOfHome>("state"));
-      setAway(false);
-    } catch {
-      setAway(true);
-    }
-  }, []);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
-
-  useEffect(() => {
-    if (!isAway || state) {
-      return;
-    }
-    const timer = window.setInterval(() => void reload(), RETRY_MS);
-    return () => window.clearInterval(timer);
-  }, [isAway, state, reload]);
+  useEffect(() => onLanguage(draw), []);
 
   const person = state?.me?.id;
   useEffect(() => {
     if (person === undefined) {
       return;
     }
-    follow(() => void reload());
+    follow(() => void queries.invalidateQueries({ queryKey: STATE }));
     return () => {
       unfollow();
-      forgetBoards();
+      queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== STATE[0] });
     };
-  }, [person, reload]);
+  }, [person, queries]);
 
   if (!state) {
     return (
-      <main className="welcome welcome-full">
+      <main className="welcome welcome-full" data-away={isError}>
         <Logo size={72} />
-        {isAway && <p>No connection. Retrying…</p>}
+        {isError && (
+          <div role="status">
+            <h1>{t("Can’t reach Open Home")}</h1>
+            <p>{t("Reconnecting")}</p>
+          </div>
+        )}
       </main>
     );
   }
   if (!state.me) {
-    return <Entrance settled={state.settled} onEnter={reload} />;
+    return <Entrance home={state} />;
   }
   return (
-    <Shell route={route}>
-      <Page me={state.me} version={state.version} route={route} onChange={reload} />
+    <Shell me={state.me} route={route}>
+      <Page me={state.me} version={state.version ?? ""} route={route} />
     </Shell>
   );
 }
 
-type PageProps = { me: Me; version: string; route: string[]; onChange: () => Promise<void> };
+type PageProps = { me: Me; version: string; route: string[] };
 
-function Page({ me, version, route, onChange }: PageProps) {
+function Page({ me, version, route }: PageProps) {
   const [section, item, part] = route;
   switch (section) {
     case "open":
       return <PluginView key={item} plugin={item ?? ""} thing={part} />;
     case "settings":
-      return <SettingsScreen me={me} version={version} section={item} item={part} onChange={onChange} />;
+      return <SettingsScreen me={me} version={version} section={item} item={part} />;
     default:
       return <BoardScreen key={item ?? HOME} me={me} id={item ?? HOME} startsEditing={part === "edit"} />;
   }

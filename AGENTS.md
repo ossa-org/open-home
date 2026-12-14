@@ -41,25 +41,35 @@ A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image 
 
 **Deny by default.** A new message, route or property states the level it needs, and a test proves the refusal.
 
+**Ask again before protection changes.** A change of a password, of the second step or of passkeys takes the current password or an administrator, is written to the audit, and never puts a secret or a code in a log. A new way in goes through the same count of tries. [Sign-in](docs/decisions/sign-in.md).
+
+**Need nothing at the start.** `docker compose up` is the whole install. A secret is made by the program at the first start, and no setting is required. Nothing from outside is needed either: no proxy, no certificate service.
+
 **Put every outside system behind a port.** Each adapter passes the contract test of its port.
 
 **Keep archives readable in both hosts.** A change of a document comes with an upgrade step and a round trip test. [Documents for storage](docs/decisions/documents-for-storage.md).
 
-**Stay local.** No account and no cloud. The portal goes out only for the catalog and for packages, when an administrator asks, and to addresses a person sets. Nothing about the home is sent.
+**Stay local.** No account and no cloud. The portal goes out only for the catalog and for packages, when an administrator asks, once a day for the version of each installed plugin, and to addresses a person sets. Nothing about the home is sent.
 
 **Survive a restart at any moment.** A change of a plugin is written down first, and every step can be done twice. A new step comes with a test that cuts it off. It is in `crates/app/src/installs.rs`.
 
 **Let a schema draw the settings.** A widget or an action of a plugin is set up with the form from its JSON Schema. The portal has no settings for one plugin.
 
-**Keep every screen symmetric.** The bar has one button on each side and the name in the middle. Everything else is in the middle, or has a partner of the same size on the other side. Settings are titled cards (`web/src/settings/Group.tsx`): a row has its name on the left and one value on the right, and an action is the last row, as wide as the card. No button floats between cards. `web/src/boards/layout.ts` keeps each row of a dashboard in the middle.
+**Keep every screen symmetric.** The bar has one button on each side and the name in the middle. Everything else is in the middle, or has a partner of the same size on the other side. Settings are titled cards (`web/src/settings/Group.tsx`): the title is on the left above the card, a row has its name on the left and one value on the right, and an action is the last row, as wide as the card. No button floats between cards. `web/src/boards/layout.ts` keeps each row of a dashboard in the middle.
 
 **Say only what is needed.** A label names the thing and a button says what it does. There is no sentence that explains a heading, and a message is a few words.
+
+**Show the shape of what is being read.** A list that is not here yet is drawn with `web/src/Skeleton.tsx`, and the reason takes its place when it cannot be read.
+
+**Translate every word.** Words of the interface go through `t` from `web/src/i18n`, with the English text as the key, and a message of the portal goes through `heard`. A new one is added to every file in `web/src/i18n`. The tests there find what is missing.
+
+**Read and change through the query client.** A read is `useLoad` and a change is `useWork` (`web/src/hooks.ts`), which reads the screen again by itself. The stream of things in `web/src/things/store.ts` is the one exception. A short message is a `toast`, and a problem in a dialog stays in the dialog.
 
 **Keep one sidebar.** Dashboards, things with a view and settings are listed by the portal. A plugin view has no list of its own.
 
 **Do not comment code.** Documentation comments on functions, types and modules are fine. Enum variants, fields, and lines inside a body get none.
 
-**Keep the interface grey.** It follows the look of Open Robot and works on a phone and on a desktop.
+**Take colours from the theme.** A colour on the screen is one of the properties that a theme gives, or is mixed from them in `web/src/styles.css`. The first theme, Graphite, is grey and follows the look of Open Robot. How to make one is in [web/src/look](web/src/look/README.md). Only a change of the theme or the mode fades the screen.
 
 ## Boundaries
 

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { actionsOf, choicesOf, controlOf, labelOf, reaches, rowsOf, byArea, meaning, startOf } from "../things/describe";
 import { keyOf } from "../things/store";
 import type { Board, Schema, Shown, ThingRef, Widget, WidgetSize } from "../types";
@@ -61,7 +62,7 @@ const card = (shown: Shown): Widget => ({
 
 /** The boards of a person. The first one is always there, and nobody has to make it. */
 export function withHome(kept: Board[]): Board[] {
-  const home = kept.find((board) => board.id === HOME) ?? { id: HOME, name: "Home", widgets: [] };
+  const home = kept.find((board) => board.id === HOME) ?? { id: HOME, name: t("Home"), widgets: [] };
   return [home, ...kept.filter((board) => board.id !== HOME)];
 }
 
@@ -80,6 +81,7 @@ export type Doable = {
   title: string;
   schema?: Schema;
   ready: boolean;
+  isPower?: boolean;
   step: Omit<Step, "plugin" | "thing">;
 };
 
@@ -96,9 +98,10 @@ export function doablesOf(shown: Shown): Doable[] {
     .filter(([, property]) => controlOf(property, shown.level) !== "value")
     .map(([property, spec]) => ({
       key: `property:${property}`,
-      title: spec.means === "on-off" ? "Turn on or off" : `Set ${labelOf(property, spec.title).toLowerCase()}`,
+      title: spec.means === "on-off" ? t("Turn on or off") : labelOf(property, spec.title),
       schema: spec,
       ready: true,
+      isPower: spec.means === "on-off",
       step: { property },
     }));
   return [...actions, ...properties];
@@ -122,7 +125,7 @@ export function stepFor(shown: Shown, doable: Doable): Step {
 
 function wordOf(value: unknown, schema: Schema): string | undefined {
   if (typeof value === "boolean") {
-    return value ? "on" : "off";
+    return value ? t("On") : t("Off");
   }
   return choicesOf(schema)?.find((choice) => choice.value === value)?.title;
 }
@@ -135,8 +138,10 @@ export function wordsOfStep(step: Step, all: Things): string {
   }
   const { schema, title } = doable;
   if (schema?.type === "boolean") {
-    const name = title === "Turn on or off" ? "Turn" : `${title}:`;
-    return `${name} ${step.input ? "on" : "off"}`;
+    if (doable.isPower) {
+      return step.input ? t("Turn on") : t("Turn off");
+    }
+    return `${title}: ${wordOf(step.input, schema)}`;
   }
   const parts = schema?.properties
     ? Object.entries(schema.properties).map(([name, part]) =>
@@ -152,15 +157,15 @@ export function wordsOfStep(step: Step, all: Things): string {
 /** Why a button cannot work now, or nothing when it can. */
 export function obstacleOf(steps: Step[], all: Things): string | undefined {
   if (steps.length === 0) {
-    return "No action";
+    return t("No action");
   }
   for (const step of steps) {
     const shown = all.get(keyOf(step.plugin, step.thing));
     if (!shown || shown.thing.available === false) {
-      return "Offline";
+      return t("Offline");
     }
     if (!doableOf(step, all)?.ready) {
-      return "Unavailable";
+      return t("Unavailable");
     }
   }
   return undefined;
@@ -190,19 +195,19 @@ export function titleOf(widget: Widget, all: Things): string {
   switch (widget.kind) {
     case "button": {
       const steps = (widget.config as ButtonConfig).steps ?? [];
-      const more = steps.length > 1 ? ` and ${steps.length - 1} more` : "";
-      return steps.length > 0 ? wordsOfStep(steps[0], all) + more : "Button";
+      const more = steps.length > 1 ? ` ${t("and {{count}} more", { count: steps.length - 1 })}` : "";
+      return steps.length > 0 ? wordsOfStep(steps[0], all) + more : t("Button");
     }
     case "value": {
       const found = propertyOf(shown, (widget.config as ValueConfig).property);
-      return found ? labelOf(found[0], found[1].title) : "Value";
+      return found ? labelOf(found[0], found[1].title) : t("Value");
     }
     case "heading":
-      return "Heading";
+      return t("Heading");
     case "view":
-      return specOf(widget, shown)?.title ?? "Widget";
+      return specOf(widget, shown)?.title ?? t("Widget");
     default:
-      return shown?.thing.title ?? "Component";
+      return shown?.thing.title ?? t("Component");
   }
 }
 
@@ -232,8 +237,8 @@ export function offersOf(all: Things): Offered[] {
   if (things.length > 0) {
     offers.push({
       key: "card",
-      title: "Component",
-      text: "State and controls",
+      title: t("Component"),
+      text: t("State and controls"),
       make: () => widget("card", "small", {}, things[0]),
     });
   }
@@ -242,24 +247,24 @@ export function offersOf(all: Things): Offered[] {
     const first = doables.find(({ ready }) => ready) ?? doables[0];
     offers.push({
       key: "button",
-      title: "Button",
-      text: "One or more actions",
+      title: t("Button"),
+      text: t("One or more actions"),
       make: () => widget("button", "mini", { steps: [stepFor(able, first)] }),
     });
   }
   if (telling) {
     offers.push({
       key: "value",
-      title: "Value",
-      text: "Number, switch or slider",
+      title: t("Value"),
+      text: t("Number, switch or slider"),
       make: () => widget("value", "small", {}, telling),
     });
   }
   offers.push({
     key: "heading",
-    title: "Heading",
-    text: "Section title",
-    make: () => widget("heading", "wide", { title: "Room" }),
+    title: t("Heading"),
+    text: t("Section title"),
+    make: () => widget("heading", "wide", { title: t("Room") }),
   });
   return offers;
 }

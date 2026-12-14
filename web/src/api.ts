@@ -1,3 +1,4 @@
+import { heard, t } from "./i18n";
 /** An answer that says what went wrong, in words that can be shown. */
 export class Problem extends Error {
   constructor(
@@ -17,18 +18,18 @@ async function send(method: string, path: string, body?: BodyInit, type?: string
       headers: type ? { "content-type": type } : undefined,
     });
   } catch {
-    throw new Problem(0, "No connection to Open Home");
+    throw new Problem(0, t("Can’t reach Open Home"));
   }
   if (answer.ok) {
     return answer;
   }
   const text = await answer.text();
-  let message = "Something went wrong";
+  let message = t("Something went wrong");
   try {
     message = (JSON.parse(text) as { message: string }).message;
   } catch {
     if (answer.status === 403) {
-      message = "You don’t have permission";
+      message = t("You don’t have permission");
     }
   }
   throw new Problem(answer.status, message);
@@ -72,5 +73,5 @@ export async function untilBack(): Promise<void> {
 /** Words for something that was thrown. */
 export function wordsOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return heard(text.charAt(0).toUpperCase() + text.slice(1));
 }
