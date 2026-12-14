@@ -1,7 +1,7 @@
 services:
   open-home:
     environment:
-      OPEN_HOME_DATABASE: postgres://open-home:${POSTGRES_PASSWORD:?set it in .env}@postgres:5432/open-home
+      OPEN_HOME_DATABASE: postgres://open-home:${POSTGRES_PASSWORD:?set it in .env}@127.0.0.1:5432/open-home
     depends_on:
       - postgres
 

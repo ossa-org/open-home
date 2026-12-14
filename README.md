@@ -75,7 +75,7 @@ To write a plugin, start with the [SDK](https://github.com/ossa-org/open-home-sd
 
 ## Getting started
 
-There is no release of Open Home yet, so Docker builds it from this repository the first time. It runs on x86_64, ARM with 64 or 32 bits, such as a Raspberry Pi, and RISC-V:
+There is no release of Open Home yet, so Docker builds it from this repository the first time. On Linux:
 
 ```bash
 git clone https://github.com/ossa-org/open-home.git
@@ -83,13 +83,13 @@ cd open-home
 docker compose up -d
 ```
 
-On Linux, let plugins find devices by themselves, by putting the container straight on your network:
+On macOS and Windows the last line is:
 
 ```bash
-docker compose -f compose.yaml -f compose.linux.yaml up -d
+docker compose -f compose.yaml -f compose.desktop.yaml up -d
 ```
 
-Without it, and on macOS and Windows, you type the address of a device. Docker keeps broadcasts of your network away from a container there.
+Docker keeps broadcasts of your network away from a container there. Plugins then do not find devices by themselves, and you type the address of the device.
 
 Open `http://<address of the machine>:8080`, choose a name and a password, and you are in.
 
@@ -116,7 +116,6 @@ Open Home checks that it fits this version and your machine before you can insta
 
 | Setting | What it does |
 | --- | --- |
-| `OPEN_HOME_PORT` | The port of the portal, `8080` by default. This one goes into `.env` |
 | `OPEN_HOME_ADDRESS` | Where it listens, `0.0.0.0:8080` in the container |
 | `OPEN_HOME_DATABASE` | `postgres://...` for the portal's own data instead of the SQLite file |
 | `OPEN_HOME_BACKUPS` | The folder of the first backup place, `/backups` in the container |
@@ -143,7 +142,7 @@ Make a backup first. An older version may not read the data of a newer one.
 docker compose -f compose.yaml -f compose.postgres.yaml up -d
 ```
 
-On Linux, `-f compose.linux.yaml` goes with it as well. A Postgres server you already have is added under **Settings, Storage** instead.
+This one is for Linux. On macOS and Windows, add a Postgres server under **Settings, Storage** instead.
 
 Each plugin can be moved to a database added there, and back.
 

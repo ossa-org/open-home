@@ -29,7 +29,7 @@ apph check
 
 The SDK comes from a tag of its repository. To try a change of the SDK first, add `--config 'patch."https://github.com/ossa-org/open-home-sdk".open-home-protocol.path="../open-home-sdk/crates/protocol"'` to a Cargo command, one for each crate.
 
-A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image for x86_64, ARM with 64 and 32 bits, and RISC-V, and drafts a release. Every night `main` becomes the image `nightly`, when it changed and CI passed.
+A tag `v*` on `main` that names the version in `Cargo.toml` publishes the image for x86_64 and ARM, and drafts a release. Every night `main` becomes the image `nightly`, when it changed and CI passed.
 
 ## Rules
 

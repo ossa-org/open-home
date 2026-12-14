@@ -81,4 +81,4 @@ jobs:
         run: |
           options=(--repo "$GITHUB_REPOSITORY" --title "Open Home ${GITHUB_REF_NAME#v}" --draft --generate-notes --verify-tag)
           case "$GITHUB_REF_NAME" in *-*) options+=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" compose.yaml compose.linux.yaml compose.postgres.yaml "${options[@]}"
+          gh release create "$GITHUB_REF_NAME" compose.yaml compose.desktop.yaml compose.postgres.yaml "${options[@]}"
