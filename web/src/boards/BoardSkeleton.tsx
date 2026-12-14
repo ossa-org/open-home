@@ -12,7 +12,6 @@ const WAITING: Widget[] = (["small", "small", "small", "small", "wide"] as const
 export function BoardSkeleton({ width }: { width: number }) {
   const { columns, cell } = gridOf(width);
   const { places, rows } = placesOf(WAITING, columns);
-  const edge = (width - lengthOf(columns, cell)) / 2;
   return (
     <div style={{ height: lengthOf(rows, cell) }}>
       {[...places].map(([id, place]) => (
@@ -21,7 +20,7 @@ export function BoardSkeleton({ width }: { width: number }) {
           className="widget skeleton"
           aria-hidden="true"
           style={{
-            left: edge + place.x * (cell + GAP),
+            left: place.x * (cell + GAP),
             top: place.y * (cell + GAP),
             width: lengthOf(place.width, cell),
             height: lengthOf(place.height, cell),

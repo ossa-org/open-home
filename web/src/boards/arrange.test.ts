@@ -96,15 +96,15 @@ describe("a board arranged by hand", () => {
 
   it("begins with the places the widgets have", () => {
     expect(spots(pinAll([widget("a"), widget("b"), group("G"), widget("c")], 12, false))).toEqual({
-      a: [8, 0],
-      b: [12, 0],
+      a: [0, 0],
+      b: [4, 0],
       G: undefined,
-      c: [10, 0],
+      c: [0, 0],
     });
   });
 
-  it("keeps a widget where it is dropped, to half a cell", () => {
-    expect(spots(drop([put("a", 8, 0), put("b", 12, 0)], "a", 1.6, 3.4))).toEqual({ a: [3, 7], b: [12, 0] });
+  it("keeps a widget in the column where it is dropped, and takes it up", () => {
+    expect(spots(drop([put("a", 8, 0), put("b", 12, 0)], "a", 1.6, 3.4))).toEqual({ a: [4, 0], b: [12, 0] });
   });
 
   it("keeps it inside the board", () => {
@@ -116,6 +116,12 @@ describe("a board arranged by hand", () => {
     expect(spots(drop(widgets, "a", 4, 0))).toEqual({ a: [8, 0], b: [8, 4], c: [8, 8], d: [16, 0] });
   });
 
+  it("changes places with the one below once it is half way past", () => {
+    const widgets = [put("a", 0, 0), put("b", 0, 4)];
+    expect(spots(drop(widgets, "a", 0, 0.9))).toEqual({ a: [0, 0], b: [0, 4] });
+    expect(spots(drop(widgets, "a", 0, 1.2))).toEqual({ b: [0, 0], a: [0, 4] });
+  });
+
   it("moves a widget to the group it is dropped on", () => {
     const next = drop([put("a", 0, 0), put("b", 8, 0), group("G"), put("c", 0, 0)], "a", 6, 2.5);
     expect(order(next)).toBe("bGca");
@@ -123,13 +129,15 @@ describe("a board arranged by hand", () => {
   });
 
   it("is read from the top and the left on a phone", () => {
-    expect(order(drop([put("a", 0, 0), put("b", 8, 0)], "a", 8, 4))).toBe("ba");
+    expect(order(drop([put("a", 0, 0), put("b", 8, 0)], "a", 8, 0))).toBe("ba");
   });
 
-  it("moves by half a cell with the keys, and stops at the edge", () => {
-    const widgets = [put("a", 0, 0)];
-    expect(spots(nudge(widgets, "a", 1, 1, 12))).toEqual({ a: [1, 1] });
-    expect(spots(nudge(widgets, "a", -1, -1, 12))).toEqual({ a: [0, 0] });
+  it("moves with the keys, and stops at the edge", () => {
+    const widgets = [put("a", 0, 0), put("b", 0, 4)];
+    expect(spots(nudge(widgets, "a", 1, 0, 12)).a).toEqual([2, 0]);
+    expect(spots(nudge(widgets, "a", -1, 0, 12)).a).toEqual([0, 0]);
+    expect(spots(nudge(widgets, "a", 0, 1, 12))).toEqual({ b: [0, 0], a: [0, 4] });
+    expect(spots(nudge(widgets, "b", 0, -1, 12))).toEqual({ b: [0, 0], a: [0, 4] });
   });
 
   it("makes room for one that grows", () => {

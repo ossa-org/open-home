@@ -13,7 +13,7 @@ import { ThingSheet } from "../things/ThingSheet";
 import type { AppLink, Board, Me, Widget, WidgetSize } from "../types";
 import { NoticeBar } from "./NoticeBar";
 import { BoardSkeleton } from "./BoardSkeleton";
-import { CELL, freeGridOf, GAP, gridOf, lengthOf, mostColumns, placesOf } from "./layout";
+import { bodyOf, chosenGridOf, GAP, gridOf, lengthOf, mostColumns, placesOf, scaleOf } from "./layout";
 import { addTo, aim, aimFree, nudge, pinAll, resizeFree } from "./arrange";
 import { ColumnsBar } from "./ColumnsBar";
 import { ResizeGrip } from "./ResizeGrip";
@@ -23,8 +23,6 @@ import { automatic, HOME, move, offersOf, sizesOf, thingOf, titleOf } from "./wi
 import { WidgetFace } from "./WidgetFace";
 import { WidgetSheet } from "./WidgetSheet";
 import { t } from "../i18n";
-
-const SPARE_ROWS = 2;
 
 type Change = Pick<Board, "widgets" | "columns">;
 
@@ -59,15 +57,14 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
   const [width, setWidth] = useState(0);
   const most = mostColumns(width);
   const kept = moving ? moving.columns : board?.columns;
-  const free = kept === undefined ? undefined : freeGridOf(width, kept);
+  const free = kept === undefined ? undefined : chosenGridOf(width, kept);
   const isFree = free !== undefined;
   const { columns, cell } = free ?? gridOf(width);
   const canPlace = isFree || (most > 0 && kept === undefined);
-  const { places, empty, rows } = useMemo(() => placesOf(widgets, columns, editing, isFree), [widgets, columns, editing, isFree]);
-  const edge = (width - lengthOf(columns, cell)) / 2;
+  const { places, empty, tops, rows } = useMemo(() => placesOf(widgets, columns, editing, isFree), [widgets, columns, editing, isFree]);
   const slotOf = (one: string) => {
     const { x = 0, y = 0 } = places.get(one) ?? {};
-    return { x: edge + x * (cell + GAP), y: y * (cell + GAP) };
+    return { x: x * (cell + GAP), y: y * (cell + GAP) };
   };
 
   useLayoutEffect(() => {
@@ -93,7 +90,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
     }
     setMoving(isDone ? undefined : next);
   };
-  const inCells = ({ x, y }: { x: number; y: number }) => ({ x: (x - edge) / (cell + GAP), y: y / (cell + GAP) });
+  const inCells = ({ x, y }: { x: number; y: number }) => ({ x: x / (cell + GAP), y: y / (cell + GAP) });
   const { lifted, handlers } = useArrange({
     grid,
     widgets,
@@ -183,7 +180,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
         }
       />
       {!editing && <NoticeBar me={me} />}
-      <main className="home" data-free={isFree} data-placing={editing && canPlace}>
+      <main className="home" data-empty={isRead && widgets.length === 0} data-placing={editing && canPlace}>
         {isRead && widgets.length === 0 && (
           <div className="welcome">
             {all.size === 0 && !editing ? <Logo size={72} /> : <PanelsTopLeft size={56} strokeWidth={1.25} />}
@@ -215,17 +212,33 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
             )}
           </div>
         )}
-        <div ref={grid} className="board" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows + (editing && canPlace ? SPARE_ROWS : 0), cell)) : undefined }}>
-          {editing && canPlace && (
+        <div ref={grid} className="board" data-editing={editing} aria-busy={!isRead} style={{ height: isRead ? Math.max(0, lengthOf(rows, cell)) : undefined }}>
+          {editing && canPlace && tops.map((_, part) => (
             <div
+              key={part}
               className="board-grid"
-              style={{ left: edge - GAP / 2, width: columns * (cell + GAP) + 1, backgroundSize: `${(cell + GAP) / 2}px ${(cell + GAP) / 2}px` }}
+              style={{
+                top: bodyOf(tops, part) * (cell + GAP) - GAP / 2,
+                height: part + 1 < tops.length ? (tops[part + 1] - bodyOf(tops, part)) * (cell + GAP) : undefined,
+                backgroundSize: `${cell + GAP}px ${cell + GAP}px`,
+              }}
+            />
+          ))}
+          {editing && lifted !== undefined && places.has(lifted) && (
+            <div
+              className="board-gap"
+              style={{
+                left: slotOf(lifted).x,
+                top: slotOf(lifted).y,
+                width: lengthOf(places.get(lifted)?.width ?? 0, cell),
+                height: lengthOf(places.get(lifted)?.height ?? 0, cell),
+              }}
             />
           )}
           {width > 0 && !isRead && <BoardSkeleton width={width} />}
           {editing &&
             empty.map(({ y }) => (
-              <div key={y} className="board-gap" style={{ left: edge, top: y * (cell + GAP) + GAP / 2, width: lengthOf(columns, cell), height: cell }} />
+              <div key={y} className="board-gap" style={{ left: 0, top: y * (cell + GAP) + GAP / 2, width: lengthOf(columns, cell), height: cell }} />
             ))}
           {width > 0 && isRead && widgets.map((widget) => (
             <div
@@ -242,7 +255,7 @@ export function BoardScreen({ me, id, startsEditing }: BoardScreenProps) {
                 height: lengthOf(places.get(widget.id)?.height ?? 0, cell) + (widget.kind === "heading" ? GAP / 2 : 0),
               }}
             >
-              <div className="widget-face" inert={editing} style={{ zoom: widget.kind === "view" ? undefined : Math.max(1, cell / CELL) }}>
+              <div className="widget-face" inert={editing} style={{ zoom: widget.kind === "view" ? undefined : scaleOf(cell) }}>
                 <WidgetFace widget={widget} onOpen={setOpen} onProblem={tell} />
               </div>
               {editing && (

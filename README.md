@@ -60,7 +60,7 @@ Every person has dashboards of their own. The first one shows everything until y
   <img src="docs/images/edit-light.jpg" alt="The same dashboard while it is edited: widgets lie on a grid of dots, each with a button to remove it and one to resize it, and a bar below sets the number of columns">
 </picture>
 
-While you edit, drag a widget to where you want it, on a phone after a short press. It stays there, on a grid that shows while you edit. With the bar below you choose how many columns the grid has: fewer make larger widgets, and the middle of the bar arranges them for you again. Its lower corner changes the size of a widget, and a tap opens its settings with a preview. A phone shows the same widgets one after the other.
+While you edit, drag a widget to where you want it, on a phone after a short press. It stays in its column and moves up to the one above, so the gaps are always the same. With the bar below you choose how many columns the grid has: fewer make larger widgets, and the middle of the bar arranges them for you again. Its lower corner changes the size of a widget, and a tap opens its settings with a preview. A phone shows the same widgets one after the other.
 
 ### Open the whole thing
 

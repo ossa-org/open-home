@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Widget, WidgetSize } from "../types";
-import { freeGridOf, gridOf, mostColumns, placesOf } from "./layout";
+import { chosenGridOf, GAP, gridOf, lengthOf, mostColumns, placesOf } from "./layout";
 
 const widget = (id: string, size: WidgetSize, kind = "card"): Widget => ({ id, kind, size, config: {} });
 const at = (widgets: Widget[], columns: number) =>
@@ -12,33 +12,14 @@ describe("the places on a board", () => {
     expect(at(widgets, 4)).toEqual({ a: [0, 0], b: [2, 0], c: [2, 1], d: [0, 2] });
   });
 
-  it("are in the middle of the board", () => {
-    expect(at([widget("a", "small")], 11)).toEqual({ a: [4.5, 0] });
-    expect(at([widget("a", "small"), widget("b", "small")], 12)).toEqual({ a: [4, 0], b: [6, 0] });
-  });
-
-  it("leave the same room on both sides of every row", () => {
-    const widgets = [widget("a", "small"), widget("b", "small"), widget("c", "mini")];
-    expect(at(widgets, 4)).toEqual({ a: [0, 0], b: [2, 0], c: [1, 2] });
-  });
-
-  it("put a low one in the middle beside a high one", () => {
-    expect(at([widget("a", "large"), widget("b", "mini")], 6)).toEqual({ a: [0, 0], b: [4, 1.5] });
-    expect(at([widget("a", "large"), widget("b", "mini"), widget("c", "mini")], 6)).toEqual({
-      a: [0, 0],
-      b: [4, 1],
-      c: [4, 2],
-    });
-  });
-
-  it("are balanced inside a stack as well", () => {
-    const widgets = [widget("a", "wide"), widget("b", "large"), widget("c", "small"), widget("d", "mini")];
-    expect(at(widgets, 8)).toEqual({ a: [0, 0], b: [4, 0], c: [0, 2], d: [2, 2.5] });
+  it("begin at the left and at the top, whatever the width", () => {
+    expect(at([widget("a", "small")], 4)).toEqual({ a: [0, 0] });
+    expect(at([widget("a", "small"), widget("b", "small"), widget("c", "mini")], 20)).toEqual({ a: [0, 0], b: [2, 0], c: [4, 0] });
   });
 
   it("stay under their heading", () => {
     const widgets = [widget("a", "small"), widget("h", "wide", "heading"), widget("b", "mini")];
-    expect(at(widgets, 4)).toEqual({ a: [1, 0], h: [0, 2], b: [1, 2.5] });
+    expect(at(widgets, 4)).toEqual({ a: [0, 0], h: [0, 2], b: [0, 2.5] });
     expect(placesOf(widgets, 4).rows).toBe(3.5);
   });
 
@@ -59,27 +40,44 @@ describe("the places on a board", () => {
   });
 
   it("are four across on a phone", () => {
-    expect(gridOf(358)).toEqual({ columns: 4, cell: 80 });
-    expect(gridOf(288)).toEqual({ columns: 4, cell: 63 });
-    expect(gridOf(2000)).toEqual({ columns: 12, cell: 80 });
+    expect([296, 336, 366, 416].map((width) => gridOf(width).columns)).toEqual([4, 4, 4, 4]);
+  });
+
+  it("fill the whole width of every screen, in an even number of columns", () => {
+    for (const width of [296, 366, 416, 600, 820, 1092, 1836, 2500, 3800]) {
+      const { columns, cell } = gridOf(width);
+      expect(lengthOf(columns, cell)).toBeCloseTo(width);
+      expect(columns % 2).toBe(0);
+    }
   });
 });
 
-describe("a grid to put widgets on", () => {
-  it("grows its cells to fill the board, and gives way where they would be too small", () => {
-    expect(freeGridOf(1092, 12)).toEqual({ columns: 12, cell: 80 });
-    expect(freeGridOf(1092, 6)?.cell).toBe(120);
-    expect(freeGridOf(358, 12)).toBeUndefined();
+describe("a board arranged by hand", () => {
+  const put = (id: string, x: number, y: number, size: WidgetSize = "small"): Widget => ({ ...widget(id, size), at: { x, y } });
+  const free = (widgets: Widget[], columns = 12) =>
+    Object.fromEntries([...placesOf(widgets, columns, false, true).places].map(([id, { x, y }]) => [id, [x, y]]));
+
+  it("fills the width with the columns that were chosen", () => {
+    expect(chosenGridOf(1836, 12)?.cell).toBe((1836 - 11 * GAP) / 12);
+    expect(chosenGridOf(700, 12)).toBeUndefined();
+    expect(chosenGridOf(366, 6)).toBeUndefined();
   });
 
-  it("is not there on a phone", () => {
-    expect(mostColumns(358)).toBe(0);
+  it("offers no columns on a phone", () => {
+    expect(mostColumns(366)).toBe(0);
     expect(mostColumns(812)).toBe(10);
-    expect(mostColumns(2000)).toBe(12);
+    expect(mostColumns(1836)).toBe(24);
+  });
+
+  it("leaves no gap above a widget", () => {
+    expect(free([put("a", 0, 6), put("b", 8, 2), put("c", 8, 14)])).toEqual({ a: [0, 0], b: [4, 0], c: [4, 2] });
+  });
+
+  it("takes places of half a cell from before to whole ones", () => {
+    expect(free([put("a", 3, 7), put("b", 9, 0)])).toEqual({ a: [2, 0], b: [5, 0] });
   });
 
   it("finds a gap for a widget that was never put anywhere", () => {
-    const widgets = [{ ...widget("a", "small"), at: { x: 0, y: 0 } }, widget("n", "small")];
-    expect(placesOf(widgets, 12, false, true).places.get("n")).toMatchObject({ x: 2, y: 0 });
+    expect(free([put("a", 0, 0), widget("n", "small")])).toEqual({ a: [0, 0], n: [2, 0] });
   });
 });

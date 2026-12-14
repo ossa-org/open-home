@@ -11,7 +11,7 @@ it("begins from the columns that are shown", async () => {
   expect(button(/^Automatic/).disabled).toBe(true);
   expect(button("More columns").disabled).toBe(true);
   await userEvent.click(button("Fewer columns"));
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(11);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(10);
 });
 
 it("gives the places back to the portal", async () => {
@@ -24,7 +24,7 @@ it("gives the places back to the portal", async () => {
 
 it("goes straight to a grid that fits a narrower screen", async () => {
   const onChange = vi.fn();
-  render(<ColumnsBar columns={12} shown={8} most={9} onChange={onChange} />);
+  render(<ColumnsBar columns={12} shown={8} most={8} onChange={onChange} />);
   await userEvent.click(button("Fewer columns"));
-  expect(onChange).toHaveBeenCalledExactlyOnceWith(9);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith(8);
 });

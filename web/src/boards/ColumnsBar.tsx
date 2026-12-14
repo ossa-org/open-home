@@ -23,7 +23,7 @@ export function ColumnsBar({ columns, shown, most, onChange }: ColumnsBarProps) 
         aria-label={t("Fewer columns")}
         title={t("Fewer columns")}
         disabled={now <= fewestColumns}
-        onClick={() => onChange(Math.min(most, now - 1))}
+        onClick={() => onChange(Math.min(most, now - 2))}
       >
         <Minus size={18} />
       </button>
@@ -43,7 +43,7 @@ export function ColumnsBar({ columns, shown, most, onChange }: ColumnsBarProps) 
         aria-label={t("More columns")}
         title={t("More columns")}
         disabled={now >= most}
-        onClick={() => onChange(now + 1)}
+        onClick={() => onChange(Math.min(most, now + 2))}
       >
         <Plus size={18} />
       </button>
