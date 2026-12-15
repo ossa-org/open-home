@@ -96,9 +96,9 @@ The container can be stopped at any time, also in the middle of an install or an
 | Plugin | Devices | State |
 | --- | --- | --- |
 | [Open Robot](https://github.com/ossa-org/open-robot) | Roomba and Braava robots | In the catalog, for x86_64, ARM and RISC-V |
-| [Open Hue](https://github.com/ossa-org/open-hue) | Philips Hue lights, through the bridge at home | Written, no release yet |
-| [Open Weather](https://github.com/ossa-org/open-weather) | The weather, the air and warnings, from providers you choose | Written, no release yet |
-| [Open MikroTik](https://github.com/ossa-org/open-mikrotik) | Traffic, ports and load of a MikroTik router | Written, no release yet |
+| [Open Hue](https://github.com/ossa-org/open-hue) | Philips Hue lights, through the bridge at home | In the catalog, for x86_64, ARM and RISC-V |
+| [Open Weather](https://github.com/ossa-org/open-weather) | The weather, the air and warnings, from providers you choose | In the catalog, for x86_64, ARM and RISC-V |
+| [Open MikroTik](https://github.com/ossa-org/open-mikrotik) | Traffic, ports and load of a MikroTik router | In the catalog, for x86_64, ARM and RISC-V |
 
 Open Robot is also a desktop app that runs on its own, without Open Home.
 

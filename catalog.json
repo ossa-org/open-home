@@ -5,6 +5,24 @@
       "name": "Open Robot",
       "description": "Roomba and Braava robots on your own network, without an account or a cloud",
       "source": "https://github.com/ossa-org/open-robot"
+    },
+    {
+      "id": "open-hue",
+      "name": "Open Hue",
+      "description": "Philips Hue lights, rooms, scenes and sensors, straight from the bridge",
+      "source": "https://github.com/ossa-org/open-hue"
+    },
+    {
+      "id": "open-weather",
+      "name": "Open Weather",
+      "description": "The weather, the air and warnings, from the providers you choose",
+      "source": "https://github.com/ossa-org/open-weather"
+    },
+    {
+      "id": "open-mikrotik",
+      "name": "Open MikroTik",
+      "description": "Traffic, ports and load of a MikroTik router, without an account",
+      "source": "https://github.com/ossa-org/open-mikrotik"
     }
   ]
 }
