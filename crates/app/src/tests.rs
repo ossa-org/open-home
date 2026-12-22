@@ -564,7 +564,8 @@ async fn a_code_is_asked_for_and_recovery_codes_work_once() {
     assert_eq!(wrong.expect_err("password").code, FailureCode::Invalid);
     let setup = people.begin_codes(&admin, PASSWORD.to_owned()).await;
     let setup = setup.expect("setup");
-    let code = |ahead: i64| code_of(&setup.secret, now() + ahead);
+    let start = now();
+    let code = |ahead: i64| code_of(&setup.secret, start + ahead);
     assert!(
         people
             .add_codes(&admin, &setup.pass, "000000")
