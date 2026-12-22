@@ -193,9 +193,8 @@ async fn ask_for(
     let texts = read.await.ok().flatten().map(Arc::new);
     let bytes = texts.as_ref().map_or(0, |texts| weight(texts));
     let texts = texts.filter(|_| server.words.weigh(&key, bytes));
-    let running = server.portal.plugin(plugin);
-    let running = running.is_ok_and(|view| view.health == Health::Running);
-    if texts.is_some() || running {
+    let health = server.portal.plugin(plugin).map(|view| view.health);
+    if texts.is_some() || health.is_ok_and(|health| is_up(&health)) {
         *found = Some(Found {
             run,
             at: Instant::now(),
@@ -203,6 +202,12 @@ async fn ask_for(
         });
     }
     texts
+}
+
+/// A plugin that is up, also when it is unwell, can be believed when it does not answer. One that
+/// is not up yet or any more may answer in a moment, so its silence is not kept.
+fn is_up(health: &Health) -> bool {
+    matches!(health, Health::Running | Health::Degraded(_))
 }
 
 async fn file(
@@ -253,6 +258,16 @@ mod tests {
         );
         let texts = HashMap::from([("ab".to_owned(), "cd".to_owned())]);
         assert_eq!(weight(&texts), 4 + PER_PAIR_BYTES);
+    }
+
+    #[test]
+    fn silence_is_kept_only_of_a_plugin_that_is_up() {
+        let said = |text: &str| text.to_owned();
+        assert!(is_up(&Health::Running));
+        assert!(is_up(&Health::Degraded(said("no answer"))));
+        assert!(!is_up(&Health::Starting));
+        assert!(!is_up(&Health::Failing(said("ended"))));
+        assert!(!is_up(&Health::Stopped));
     }
 
     #[test]

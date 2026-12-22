@@ -226,6 +226,9 @@ async fn plugin() {
         version: "1.0.0",
         steps: &[],
     };
+    if settings.files.join("slow").exists() {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
     let lamp = Arc::new(Lamp {
         documents: home.documents(model).await.expect("documents"),
         home: home.clone(),
@@ -1832,4 +1835,32 @@ async fn nobody_waits_longer_than_five_seconds_for_words_because_of_others() {
     assert!(left.is_err(), "the first one went away");
     assert_eq!(said, json!({}));
     assert!(took < Duration::from_millis(5500), "{took:?}");
+}
+
+#[tokio::test]
+async fn words_are_asked_again_while_a_plugin_starts() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        bench
+            .ask(&admin, "PUT", "/api/plugins/lamps/switch", to)
+            .await
+    };
+    switch(false).await;
+    std::fs::write(bench.directory.path().join("files/lamps/slow"), "").expect("marker");
+    let starting = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        ask("pl").await
+    };
+    let (switched, early) = tokio::join!(switch(true), starting);
+    assert_eq!(switched.status, StatusCode::NO_CONTENT);
+    assert_eq!(early, json!({}), "it was not up yet");
+    let said = json!({ "lamps": { "Lamp": "Lampa" } });
+    assert_eq!(ask("pl").await, said, "and that was not kept");
 }
