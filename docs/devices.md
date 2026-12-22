@@ -46,7 +46,7 @@ Answer `200`:
 
 where `certificates` is the text of the answer. The device checks the signature with `home`, and checks the certificate of the connection, see [Connections](#connections). On a first contact it does not know the home yet, so it can only check the signature against `home` itself. That is safe: the code in step 3 covers the key of the home.
 
-Refused: `403 nobody is adding a device` while no window is open, and `403 too many devices ask, start again` when 16 tickets were given in this opening. `422` for a commitment that is not 32 bytes of hex.
+Refused: `403 nobody is adding a device` while no window is open, and `403 too many devices ask, try again later` when 16 tickets were given in the last 300 seconds, whatever the windows did in that time. `422` for a commitment that is not 32 bytes of hex.
 
 ### 2. `PUT /api/device/pair`
 
@@ -60,7 +60,7 @@ Body: `{"ticket": "<text>", "key": "<hex 33>", "nonce": "<hex 32>", "name": "<te
 
 Answer `204`. The home keeps the request in memory, at most 16, until the last window closes.
 
-Refused: `403 nobody is adding a device`, `403 this took too long, start again` for a ticket that is old or was used already, `403 this device cannot be added` when the commitment does not fit the key and the nonce, when the signature is wrong or when the key is paired already or waits already, `422` for a field that is not what it should be and for a bad name. Any request that reached the ticket uses it up, so start again from step 1.
+Refused: `403 nobody is adding a device`, `403 this took too long, start again` for a ticket that is old or was used already, `403 this device cannot be added` when the commitment does not fit the key and the nonce, when the signature is wrong or when the key is paired already or waits already, `422` for a field that is not what it should be and for a bad name: one that is empty, longer than 40 characters, or has a control, format, line separator or invisible filler character. Any request that reached the ticket uses it up, so start again from step 1.
 
 ### 3. The code
 
@@ -77,7 +77,7 @@ The code is 6 symbols of Crockford base32, five bits each, the highest bits firs
 
 The person types the six symbols in the portal, with their password, and chooses `view` or `control`, which starts at `view`. Case, spaces and dashes do not matter, `O` is `0`, and `I` and `L` are `1`. The home looks for a waiting request with that code, and wants exactly one. Wrong codes and wrong passwords are counted and slow down. A person has 20 devices at most. The window closes when a device is added.
 
-Why a person who types the code cannot be fooled by somebody in the middle: the device committed to its key before it saw `nonceH`, the home signed `nonceH`, and the code covers both keys and both nonces. A relay that shows the device its own home key makes a code that the real home never computes. Each answer of step 1 uses up one of 16 tickets in an opening, so a relay has 16 tries for each 2^30.
+Why a person who types the code cannot be fooled by somebody in the middle: the device committed to its key before it saw `nonceH`, the home signed `nonceH`, and the code covers both keys and both nonces. A relay that shows the device its own home key makes a code that the real home never computes. Only 16 answers of step 1 are given in any 300 seconds, so a relay has 16 tries for each 2^30.
 
 ## Getting in
 
@@ -131,7 +131,7 @@ Send `Authorization: Bearer <token>`. It is accepted on exactly these requests:
 
 Everything else needs a browser and refuses a device with `401`. A request with an `Authorization` header is a device or nobody: a wrong header gets `401` even beside a good cookie.
 
-Each request reads the token, the device, the person and the role again. What a device may do is what the role of its person gives, each grant lowered to at most the level of the device, and never `manage`. A change of the role counts at once. In the audit and at plugins the device is `Ala · Pocket`.
+Each request reads the token, the device, the person and the role again. What a device may do is what the role of its person gives, each grant lowered to at most the level of the device, and never `manage`. A change of the role counts at once. In the audit and at plugins the device is `Ala · Pocket`. The audit of an added device names the device and its level, never a code, a key or a token.
 
 A `401` means the token ended or the device was removed: do a hello and a session. `403 not paired` there means the person removed the device. The stream looks again every 15 seconds as well as at each change, and ends with the token or the device, so a client that reads it to its end has to ask again.
 

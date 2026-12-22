@@ -30,8 +30,15 @@ pub fn routes() -> Router<Server> {
         .route("/api/device/session", post(admit).layer(small))
 }
 
-fn note(server: &Server, by: &str, what: &str, outcome: &str) {
-    server.portal.audit.note(by, what, "open-home", outcome);
+fn note(server: &Server, by: &str, what: &str, on: &str, outcome: &str) {
+    server.portal.audit.note(by, what, on, outcome);
+}
+
+fn level_name(level: Level) -> String {
+    match serde_json::to_value(level) {
+        Ok(Value::String(name)) => name,
+        _ => String::new(),
+    }
 }
 
 async fn list(State(server): State<Server>, Who(who): Who) -> Json<Vec<DeviceView>> {
@@ -63,11 +70,14 @@ async fn add(
     let added = people
         .add_device(&who, &typed.code, typed.level, typed.password)
         .await;
-    let outcome = match &added {
-        Ok(_) => "done",
-        Err(failure) => failure.code.name(),
+    let (on, outcome) = match &added {
+        Ok(device) => (
+            format!("{} ({})", device.name, level_name(device.level)),
+            "done",
+        ),
+        Err(failure) => ("open-home".to_owned(), failure.code.name()),
     };
-    note(&server, &who.principal.name, "add device", outcome);
+    note(&server, &who.principal.name, "add device", &on, outcome);
     Ok(Json(added?))
 }
 
@@ -77,7 +87,13 @@ async fn remove(
     Path(device): Path<String>,
 ) -> Answer<StatusCode> {
     server.portal.people.remove_device(&who, &device).await?;
-    note(&server, &who.principal.name, "remove device", "done");
+    note(
+        &server,
+        &who.principal.name,
+        "remove device",
+        "open-home",
+        "done",
+    );
     Ok(DONE)
 }
 
@@ -104,7 +120,13 @@ async fn itself(Held(owned): Held) -> Json<Itself> {
 
 async fn leave(State(server): State<Server>, Held(owned): Held) -> Answer<StatusCode> {
     server.portal.people.leave(&owned).await?;
-    note(&server, &owned.principal.name, "remove device", "done");
+    note(
+        &server,
+        &owned.principal.name,
+        "remove device",
+        "open-home",
+        "done",
+    );
     Ok(DONE)
 }
 

@@ -26,11 +26,11 @@ A device or an app that is not a browser gets into Open Home with its own key, a
 
 ## Limits
 
-A body of `/api/device/*` has 4 KB at most. 16 tickets in an opening, 20 devices a person, 90 days without a session, a name of 1 to 40 characters without format characters. A stream looks again every 15 seconds.
+A body of `/api/device/*` has 4 KB at most. 16 tickets in any 300 seconds, 20 devices a person, 90 days without a session, a name of 1 to 40 characters without format characters, line separators or invisible fillers. A stream looks again every 15 seconds.
 
 ## New messages
 
-`nobody is adding a device`, `too many devices ask, start again`, `not paired`, `this device cannot be added`, `a device can only view or control`, `a person can have 20 devices`, `there is no such device`, `this is not a commitment`, `this is not a key`, `this is not a nonce`, `this is not a signature`.
+`nobody is adding a device`, `too many devices ask, try again later`, `not paired`, `this device cannot be added`, `a device can only view or control`, `a person can have 20 devices`, `there is no such device`, `this is not a commitment`, `this is not a key`, `this is not a nonce`, `this is not a signature`.
 
 ## Proof
 

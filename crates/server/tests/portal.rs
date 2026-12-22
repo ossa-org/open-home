@@ -15,7 +15,9 @@ use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::BodyExt;
 use open_home_app::{Place, Portal};
 use open_home_plugin::documents::{Documents, Model};
-use open_home_plugin::protocol::{Act, Action, Failure, Kind, Level, Property, Thing};
+use open_home_plugin::protocol::{
+    Act, Action, ActionSpec, EventReport, Failure, Kind, Level, Property, Thing,
+};
 use open_home_plugin::{App, BusDocuments, Home, Settings, view::Person};
 use open_home_server::{Config, open, router};
 use p256::ecdsa::signature::{Signer, Verifier};
@@ -39,7 +41,8 @@ impl Lamp {
         let lamp = Thing::new("lamp", "Lamp")
             .area("Kitchen")
             .is(Kind::LIGHT)
-            .property("on", Property::on_off().writable(), on);
+            .property("on", Property::on_off().writable(), on)
+            .action("storm", ActionSpec::new("Storm"));
         self.home.put(&lamp).await.expect("put");
     }
 }
@@ -47,6 +50,15 @@ impl Lamp {
 #[async_trait::async_trait]
 impl App for Lamp {
     async fn act(&self, act: Act) -> Result<Value, Failure> {
+        if matches!(&act.action, Action::Call { action, .. } if action == "storm") {
+            let home = self.home.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let _ = home.emit(&EventReport::new("lamp", "flash")).await;
+                }
+            });
+        }
         if let Action::Write { property, value } = act.action {
             let kept = self.documents.put("lamps", "on", value.clone()).await;
             kept.map_err(Failure::failed)?;
@@ -1181,6 +1193,7 @@ async fn a_device_pairs_by_a_code_and_plays_the_whole_way() {
     let audit = bench.get(&admin, "/api/audit").await.text();
     assert!(audit.contains("Ala \u{b7} Pocket"), "{audit}");
     assert!(audit.contains("\"add device\""), "{audit}");
+    assert!(audit.contains("Pocket (control)"), "{audit}");
     let secrets = [
         pocket.public(),
         token.clone(),
@@ -1216,6 +1229,38 @@ async fn a_device_pairs_by_a_code_and_plays_the_whole_way() {
         (refused.status, said(&refused)),
         (StatusCode::FORBIDDEN, "not paired".to_owned())
     );
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn the_stream_of_a_removed_device_ends_though_a_plugin_sends_events_all_the_time() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let pocket = Pocket::new(1);
+    let added = pocket.pair(&bench, &admin, "control").await;
+    let token = pocket.token(&bench).await;
+    let request = Request::get("/api/changes")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let response = bench.router.clone().oneshot(request).await.expect("stream");
+    let mut body = response.into_body();
+    let first = body.frame().await.expect("first").expect("frame");
+    assert!(first.into_data().is_ok());
+
+    let storm = json!({ "plugin": "lamps", "thing": "lamp", "do": { "call": { "action": "storm", "input": null } } });
+    let started = bench.ask(&admin, "POST", "/api/act", storm).await;
+    assert_eq!(started.status, StatusCode::OK, "{started:?}");
+    let id = added["id"].as_str().expect("id");
+    let removed = bench
+        .ask(&admin, "DELETE", &format!("/api/devices/{id}"), Value::Null)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    let ended = tokio::time::timeout(Duration::from_secs(40), async {
+        while body.frame().await.is_some() {}
+    });
+    assert!(ended.await.is_ok(), "the stream is still open");
     bench.portal.rest().await;
 }
 
@@ -1358,31 +1403,33 @@ async fn pairing_is_refused_for_everything_that_does_not_fit() {
 }
 
 #[tokio::test]
-async fn the_seventeenth_ticket_of_an_opening_is_refused() {
+async fn at_most_sixteen_tickets_are_given_in_five_minutes_whatever_the_window_does() {
     let bench = bench().await;
     let admin = bench.admin().await;
     let pocket = Pocket::new(1);
-    bench
-        .ask(&admin, "POST", "/api/devices/window", Value::Null)
-        .await;
+    let window =
+        |method: &'static str| bench.ask(&admin, method, "/api/devices/window", Value::Null);
+    window("POST").await;
     for _ in 0..16 {
         assert_eq!(pocket.begin(&bench).await.status, StatusCode::OK);
     }
+    let again = "too many devices ask, try again later".to_owned();
     let last = pocket.begin(&bench).await;
     assert_eq!(
         (last.status, said(&last)),
-        (
-            StatusCode::FORBIDDEN,
-            "too many devices ask, start again".to_owned()
-        )
+        (StatusCode::FORBIDDEN, again.clone())
     );
-    bench
-        .ask(&admin, "DELETE", "/api/devices/window", Value::Null)
-        .await;
+    window("DELETE").await;
     assert_eq!(pocket.begin(&bench).await.status, StatusCode::FORBIDDEN);
-    bench
-        .ask(&admin, "POST", "/api/devices/window", Value::Null)
-        .await;
+    window("POST").await;
+    let reopened = pocket.begin(&bench).await;
+    assert_eq!(
+        (reopened.status, said(&reopened)),
+        (StatusCode::FORBIDDEN, again),
+        "closing and opening is no new start"
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(301)).await;
     assert_eq!(pocket.begin(&bench).await.status, StatusCode::OK);
 }
 

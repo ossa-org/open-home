@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use open_home_documents::Documents;
 use open_home_protocol::{Access, Failure, FailureCode, Level};
 use serde::{Deserialize, Serialize};
+use tokio::time::{Duration, Instant};
 
 use crate::identity::Identity;
 use crate::pairing::{self, bytes, key_of};
@@ -139,7 +140,7 @@ struct Waiting {
 #[derive(Debug, Default)]
 struct Opening {
     windows: HashMap<String, i64>,
-    tickets: usize,
+    given: VecDeque<Instant>,
     waiting: Vec<Waiting>,
 }
 
@@ -222,9 +223,6 @@ impl Devices {
     fn open_window(&self, person: &str) -> i64 {
         let mut opening = locked(&self.opening);
         opening.tidy();
-        if opening.windows.is_empty() {
-            opening.tickets = 0;
-        }
         let until = now() + WINDOW_SECONDS;
         opening.windows.insert(person.to_owned(), until);
         until
@@ -242,13 +240,21 @@ impl Devices {
         if opening.windows.is_empty() {
             return Err(nobody_adds());
         }
-        if opening.tickets >= TICKETS {
+        let since = Instant::now().checked_sub(Duration::from_secs(TICKET_SECONDS as u64));
+        while opening
+            .given
+            .front()
+            .is_some_and(|at| since.is_some_and(|since| *at <= since))
+        {
+            opening.given.pop_front();
+        }
+        if opening.given.len() >= TICKETS {
             return Err(Failure::new(
                 FailureCode::Refused,
-                "too many devices ask, start again",
+                "too many devices ask, try again later",
             ));
         }
-        opening.tickets += 1;
+        opening.given.push_back(Instant::now());
         Ok(())
     }
 
@@ -331,7 +337,8 @@ fn lowered(access: &Access, level: Level) -> Access {
     Access(grants.collect())
 }
 
-/// Whether a name has a character that only steers the text, such as the one that turns it around.
+/// Whether a name has a character that only steers the text, such as the one that turns it
+/// around, or one that shows nothing, such as a filler or a line separator.
 fn has_format(name: &str) -> bool {
     name.chars().any(|letter| {
         matches!(letter,
@@ -340,7 +347,8 @@ fn has_format(name: &str) -> bool {
             | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
             | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{110bd}' | '\u{110cd}'
             | '\u{13430}'..='\u{1343f}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
-            | '\u{e0001}' | '\u{e0020}'..='\u{e007f}')
+            | '\u{e0001}' | '\u{e0020}'..='\u{e007f}' | '\u{2028}'..='\u{2029}'
+            | '\u{115f}'..='\u{1160}' | '\u{3164}' | '\u{ffa0}')
     })
 }
 
@@ -371,8 +379,8 @@ impl People {
     }
 
     /// The first request of a device: a commitment to its key and a nonce. The answer is signed by
-    /// the home, and carries a ticket for the second request. Each answer uses up one of the
-    /// tickets of the opening.
+    /// the home, and carries a ticket for the second request. At most 16 tickets are given in any
+    /// five minutes, whatever the windows do.
     pub fn begin_pairing(&self, commitment: &str, certificates: &str) -> Outcome<Begun> {
         bytes::<32>(commitment).ok_or_else(|| invalid("this is not a commitment"))?;
         self.devices.ticket()?;
@@ -547,7 +555,7 @@ impl People {
         self.passes.spend(&read)?;
         let token = self.devices.issue(&device.id)?;
         let used = Device {
-            used: now(),
+            used: now().max(device.used),
             ..Device::clone(&device)
         };
         self.devices.kept.put(&device.id, used).await?;

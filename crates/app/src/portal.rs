@@ -171,6 +171,7 @@ impl Portal {
         archive
             .documents
             .retain(|document| TRAVELS.contains(&document.collection.as_str()));
+        self.people.forget_devices().await?;
         let done = archive.import(self.documents.as_ref(), &MODEL).await;
         done.map_err(stored)?;
         self.people.reload().await?;

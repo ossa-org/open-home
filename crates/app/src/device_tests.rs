@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use open_home_documents::{Archive, Documents, MemoryDocuments};
+use open_home_documents::{Archive, Document, Documents, MemoryDocuments};
 use open_home_protocol::{Access, FailureCode, Grant, Level, Target};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
@@ -214,27 +214,54 @@ async fn adding_is_refused_without_a_window_and_the_seventeenth_ticket() {
         assert_eq!(failure, "nobody is adding a device");
     }
     people.open_window(&admin);
-    for _ in 0..16 {
+    for _ in 0..15 {
         stranger.begin(&bench).expect("ticket");
     }
-    assert_eq!(
-        refused(stranger.begin(&bench)),
-        "too many devices ask, start again"
-    );
+    let later = "too many devices ask, try again later";
+    assert_eq!(refused(stranger.begin(&bench)), later);
     people.open_window(&admin);
     assert_eq!(
         refused(stranger.begin(&bench)),
-        "too many devices ask, start again",
+        later,
         "an open window is no new start"
     );
     people.close_window(&admin);
     people.open_window(&admin);
-    stranger.begin(&bench).expect("a new opening");
+    assert_eq!(
+        refused(stranger.begin(&bench)),
+        later,
+        "nor is a close and an open"
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(299)).await;
+    assert_eq!(refused(stranger.begin(&bench)), later, "not yet");
+    tokio::time::advance(Duration::from_secs(2)).await;
     assert!(
         pocket
             .begin(&bench)
             .is_ok_and(|begun| !begun.ticket.is_empty())
     );
+}
+
+#[tokio::test]
+async fn a_guest_who_opens_and_closes_cannot_get_more_than_sixteen_tickets() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let guest = another(&bench, "Guest").await;
+    let people = &bench.portal.people;
+    let stranger = Pocket::new(2, "Stranger");
+    let mut given = 0;
+    for round in 0..3 {
+        people.open_window(&guest);
+        while stranger.begin(&bench).is_ok() {
+            given += 1;
+        }
+        people.close_window(&guest);
+        people.open_window(&admin);
+        assert!(stranger.begin(&bench).is_err(), "round {round}");
+        people.close_window(&admin);
+    }
+    assert_eq!(given, 16);
 }
 
 #[tokio::test]
@@ -388,6 +415,12 @@ async fn a_key_is_paired_once_and_a_name_has_no_steering_characters() {
     for name in [
         "Pocket\u{202e}",
         "\u{200b}",
+        "Po\u{2028}cket",
+        "Po\u{2029}cket",
+        "\u{115f}",
+        "\u{1160}",
+        "\u{3164}",
+        "\u{ffa0}",
         "",
         "  ",
         &"a".repeat(41),
@@ -808,4 +841,73 @@ async fn a_home_that_lost_its_identity_removes_its_devices() {
         .await
         .expect("open");
     assert!(other.is_empty());
+}
+
+#[tokio::test]
+async fn the_time_of_use_never_goes_back() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let pocket = Pocket::new(1, "Pocket");
+    pocket
+        .pair(&bench, &admin, Level::View)
+        .await
+        .expect("paired");
+    let later = now() + 1000;
+    people.devices.use_at(later).await;
+    pocket.session(&bench).await.expect("session");
+    assert_eq!(people.devices_of(&admin.id)[0].used, later);
+}
+
+#[tokio::test]
+async fn two_approvals_of_one_waiting_key_at_once_give_one_device() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let guest = another(&bench, "Guest").await;
+    let people = &bench.portal.people;
+    let pocket = Pocket::new(1, "Pocket");
+    people.open_window(&admin);
+    people.open_window(&guest);
+    let begun = pocket.begin(&bench).expect("begun");
+    pocket.join(&bench, &begun).expect("join");
+    let code = pocket.code(&begun);
+    let turn = people.changing.lock().await;
+    let (one, two, ()) = tokio::join!(
+        people.add_device(&admin, &code, Level::View, PASSWORD.to_owned()),
+        people.add_device(&guest, &code, Level::View, PASSWORD.to_owned()),
+        async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            drop(turn);
+        },
+    );
+    let (done, failed): (Vec<_>, Vec<_>) = [one, two].into_iter().partition(Result::is_ok);
+    assert_eq!((done.len(), failed.len()), (1, 1));
+    let failure = failed.into_iter().next().expect("one failed");
+    assert_eq!(refused(failure), "this device cannot be added");
+    let devices = people.devices_of(&admin.id).len() + people.devices_of(&guest.id).len();
+    assert_eq!(devices, 1);
+}
+
+#[tokio::test]
+async fn an_import_that_stops_after_writing_leaves_no_device() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let pocket = Pocket::new(1, "Pocket");
+    pocket
+        .pair(&bench, &admin, Level::View)
+        .await
+        .expect("paired");
+    let admitted = pocket.session(&bench).await.expect("session");
+    let file = bench.portal.export().await.expect("export");
+    let mut archive = Archive::read(&file).expect("archive");
+    archive.documents.push(Document {
+        collection: "people".to_owned(),
+        key: "broken".to_owned(),
+        value: serde_json::json!("not a person"),
+    });
+    let broken = archive.write().expect("write");
+    assert!(bench.portal.import(&broken).await.is_err());
+    assert!(people.recognize_device(&admitted.token).is_none());
+    assert!(people.devices.is_empty());
 }

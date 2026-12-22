@@ -41,6 +41,8 @@ pub async fn follow(
         let all = server.portal.hub.visible(&before);
         let mut known: BTreeSet<_> = all.iter().map(at).collect();
         yield Ok(event("things", &all));
+        let first = tokio::time::Instant::now() + LOOK_AGAIN;
+        let mut looking = tokio::time::interval_at(first, LOOK_AGAIN);
         loop {
             let mut changed = BTreeSet::new();
             let mut missed = false;
@@ -51,7 +53,7 @@ pub async fn follow(
                     Err(RecvError::Lagged(_)) => missed = true,
                     Err(RecvError::Closed) => return,
                 },
-                () = tokio::time::sleep(LOOK_AGAIN) => {}
+                _ = looking.tick() => {}
             }
             if !changed.is_empty() || missed {
                 tokio::time::sleep(GATHER).await;
