@@ -174,6 +174,7 @@ impl Portal {
         let done = archive.import(self.documents.as_ref(), &MODEL).await;
         done.map_err(stored)?;
         self.people.reload().await?;
+        self.people.forget_devices().await?;
         self.boards.reload().await
     }
 

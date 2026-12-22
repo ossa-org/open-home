@@ -54,6 +54,7 @@ impl Certifier for Printer {
             names: vec![certificate.chain.clone()],
             key: "test".to_owned(),
             until,
+            leaf: crate::pairing::digest(&certificate.chain),
         })
     }
 }

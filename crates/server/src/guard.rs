@@ -4,7 +4,7 @@ use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use open_home_app::{Key, SignedIn};
+use open_home_app::{Key, Owned, Principal, Seat, SignedIn};
 
 use crate::Server;
 
@@ -15,6 +15,13 @@ const DEVICE_SECONDS: u32 = 365 * 24 * 60 * 60;
 
 /// Somebody who is signed in.
 pub struct Who(pub SignedIn);
+
+/// A person with a browser, or a device with its token, and what they may do. A request with an
+/// `Authorization` header is a device or nobody: it never falls back to a cookie.
+pub struct Anyone(pub Principal, pub Seat);
+
+/// A device with its token, and nobody else.
+pub struct Held(pub Owned);
 
 /// Somebody who manages everything.
 pub struct Admin(pub SignedIn);
@@ -74,6 +81,41 @@ impl FromRequestParts<Server> for Who {
             .and_then(|token| server.portal.people.recognize(token))
             .map(Self)
             .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
+
+/// The token of a device, if the request brings an `Authorization` header: `Err` when it is not a
+/// bearer token or when no device holds it.
+fn held(parts: &Parts, server: &Server) -> Option<Result<Owned, StatusCode>> {
+    let asked = parts.headers.get(header::AUTHORIZATION)?;
+    let token = asked
+        .to_str()
+        .ok()
+        .and_then(|text| text.strip_prefix("Bearer "));
+    let owned = token.and_then(|token| server.portal.people.recognize_device(token));
+    Some(owned.ok_or(StatusCode::UNAUTHORIZED))
+}
+
+impl FromRequestParts<Server> for Anyone {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, server: &Server) -> Result<Self, StatusCode> {
+        if let Some(owned) = held(parts, server) {
+            let owned = owned?;
+            return Ok(Self(owned.principal, owned.seat));
+        }
+        let Who(who) = Who::from_request_parts(parts, server).await?;
+        Ok(Self(who.principal, Seat::Person(who.session)))
+    }
+}
+
+impl FromRequestParts<Server> for Held {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(parts: &mut Parts, server: &Server) -> Result<Self, StatusCode> {
+        held(parts, server)
+            .unwrap_or(Err(StatusCode::UNAUTHORIZED))
+            .map(Self)
     }
 }
 

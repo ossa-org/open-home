@@ -16,8 +16,8 @@ use serde_json::{Value, json};
 
 use crate::Server;
 use crate::answer::{Answer, finish};
-use crate::changes;
-use crate::guard::{Admin, Who, cookies, device, origin, same_site};
+use crate::guard::{Admin, Anyone, Who, cookies, device, origin, same_site};
+use crate::{changes, devices};
 
 const PACKAGE_BYTES: usize = 200 * 1024 * 1024;
 const AUDIT_SHOWN: usize = 200;
@@ -94,6 +94,7 @@ pub fn routes(server: Server) -> Router {
         .route("/api/backup-places/{place}", delete(remove_backup_place))
         .route("/api/archive", get(export).post(import))
         .route("/api/audit", get(audit))
+        .merge(devices::routes())
         .route("/api/{*rest}", get(nothing))
         .route_layer(middleware::from_fn(same_site))
         .route("/health", get(|| async { "ok" }))
@@ -456,13 +457,17 @@ async fn apps(State(server): State<Server>, Who(who): Who) -> Json<Vec<AppLink>>
     Json(server.portal.apps(&who))
 }
 
-async fn things(State(server): State<Server>, Who(who): Who) -> Json<Vec<Shown>> {
-    Json(server.portal.hub.visible(&who.principal.access))
+async fn things(State(server): State<Server>, Anyone(who, _): Anyone) -> Json<Vec<Shown>> {
+    Json(server.portal.hub.visible(&who.access))
 }
 
-async fn act(State(server): State<Server>, Who(who): Who, Json(act): Json<Act>) -> Reply<Value> {
+async fn act(
+    State(server): State<Server>,
+    Anyone(who, _): Anyone,
+    Json(act): Json<Act>,
+) -> Reply<Value> {
     let act = act.on_behalf(None, None);
-    finish(async move { server.portal.hub.act(&who.principal, act).await })
+    finish(async move { server.portal.hub.act(&who, act).await })
         .await
         .map(Json)
 }

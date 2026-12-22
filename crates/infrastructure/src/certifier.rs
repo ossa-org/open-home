@@ -9,6 +9,7 @@ use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::sign::CertifiedKey;
+use sha2::{Digest, Sha256};
 use time::{Duration, OffsetDateTime};
 use x509_parser::extensions::GeneralName;
 use x509_parser::prelude::{FromDer, X509Certificate};
@@ -72,6 +73,10 @@ impl Certifier for OwnCertifier {
             names: names_of(&read),
             key: name,
             until: read.validity().not_after.timestamp(),
+            leaf: Sha256::digest(&first)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect(),
         })
     }
 }
@@ -123,6 +128,8 @@ mod tests {
         assert_eq!(facts[0].key, "ML-DSA-65");
         assert_eq!(facts[1].key, "ECDSA P-256");
         assert_eq!(facts[0].names, NAMES);
+        assert!(facts.iter().all(|facts| facts.leaf.len() == 64));
+        assert_ne!(facts[0].leaf, facts[1].leaf);
         let days = (facts[0].until - jiff::Timestamp::now().as_second()) / DAY_SECONDS;
         assert!((DAYS - 1..=DAYS).contains(&days), "{days}");
     }

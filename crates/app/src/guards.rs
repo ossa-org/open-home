@@ -146,7 +146,7 @@ impl People {
     pub async fn add_codes(&self, who: &SignedIn, pass: &str, code: &str) -> Outcome<Vec<String>> {
         let pass = self.passes.read::<Adding<String>>(ADD_CODES, pass)?;
         let Adding { person, what } = &pass.body;
-        let _turn = self.changing.lock().await;
+        let turn = self.changing.lock().await;
         let last = moment_of(what, code, now(), 0).filter(|_| *person == who.id);
         let last = last.ok_or_else(|| invalid("this code is not right"))?;
         self.passes.spend(&pass)?;
@@ -158,7 +158,8 @@ impl People {
             ..self.guard(&who.id)
         };
         self.guards.put(&who.id, guard).await?;
-        self.end_sessions(&who.id, Some(&who.session)).await?;
+        self.end_sessions(&who.id, Some(&who.session), &turn)
+            .await?;
         Ok(codes)
     }
 
@@ -211,10 +212,10 @@ impl People {
 
     /// Takes away everything but the password, for somebody who lost their phone.
     pub async fn unguard(&self, person: &str) -> Outcome<()> {
-        let _turn = self.changing.lock().await;
+        let turn = self.changing.lock().await;
         self.person(person)?;
         self.guards.remove(person).await?;
-        self.end_sessions(person, None).await
+        self.end_sessions(person, None, &turn).await
     }
 
     pub async fn begin_passkey(

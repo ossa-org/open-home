@@ -143,6 +143,10 @@ Access is decided on the bus, so it is the same for a dashboard, a plugin view a
 
 A person signs in with a password and, when they switched it on, a code, or with a passkey alone. The first step gives a sealed pass instead of a session when a code is still missing. Everything about it is in `crates/app/src`: `people.rs` for the flow, `secrets.rs` for hashes, `attempts.rs` for waiting, `puzzle.rs`, `codes.rs` and `guards.rs` for the rest. `crates/server/src/guard.rs` holds the cookies, and `crates/server/src/door.rs` the port with HTTPS. [HTTPS](docs/decisions/https.md). The reasons are in [Sign-in](docs/decisions/sign-in.md).
 
+### Devices
+
+A client that is not a browser, such as a pocket computer or a phone app, has a P-256 key of its own and is let in by a person who types the six symbols it shows. It then signs a pass of the home to get a token for an hour, and the token reaches only things, changes, act and the device itself, with the rights of the role of its person lowered to the level of the device. The code is in `crates/app/src`: `pairing.rs` for the texts and the signatures, `identity.rs` for the key of the home, and `devices.rs` for the window, the tickets, the devices and the tokens. `crates/server/src/devices.rs` holds the routes and `guard.rs` the extractor for a person or a device. The protocol is in [Devices](docs/devices.md), and the reasons in [Devices](docs/decisions/devices.md).
+
 ## Observability
 
 Every plugin gets this without writing code, because it is measured at the bus and at the process.

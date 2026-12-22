@@ -62,7 +62,13 @@ impl Certificates {
         };
         if let Some(kept) = all.kept.get(CURRENT) {
             match all.unsealed(&kept) {
-                Ok(certificates) => all.show(certificates),
+                Ok(certificates) => {
+                    let is_old = kept.facts.iter().any(|facts| facts.leaf.is_empty());
+                    if is_old && let Err(error) = all.keep(certificates.clone(), kept.own).await {
+                        tracing::warn!(%error, "the certificate cannot be looked into");
+                    }
+                    all.show(certificates);
+                }
                 Err(error) => tracing::warn!(%error, "the certificate cannot be read"),
             }
         }
@@ -83,6 +89,17 @@ impl Certificates {
             keys: kept.facts.iter().map(|facts| facts.key.clone()).collect(),
             until: kept.facts.iter().map(|facts| facts.until).min()?,
         })
+    }
+
+    /// The SHA-256 of the DER of each certificate that the portal serves now, as hex, joined by
+    /// commas.
+    pub fn leaves(&self) -> String {
+        let kept = self.kept.get(CURRENT);
+        let facts = kept.iter().flat_map(|kept| kept.facts.iter());
+        facts
+            .map(|facts| facts.leaf.as_str())
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     /// Makes a new one, with new keys, in place of whatever is there.
@@ -178,5 +195,20 @@ mod tests {
         assert_ne!(**all.follow().borrow(), soon);
         let key = &all.kept.get(CURRENT).expect("kept").sealed;
         assert!(!key.contains("soon"));
+    }
+
+    #[tokio::test]
+    async fn the_leaf_of_each_certificate_is_filled_in_for_a_document_from_before() {
+        let bench = bench().await;
+        let all = &bench.portal.certificates;
+        let leaves = all.leaves();
+        assert_eq!(leaves.split(',').count(), 2);
+        assert!(leaves.split(',').all(|leaf| leaf.len() == 64));
+        let mut old = Kept::clone(&all.kept.get(CURRENT).expect("kept"));
+        old.facts.iter_mut().for_each(|facts| facts.leaf.clear());
+        all.kept.put(CURRENT, old).await.expect("put");
+        assert_eq!(all.leaves(), ",");
+        let again = bench.restarted().await;
+        assert_eq!(again.portal.certificates.leaves(), leaves);
     }
 }

@@ -136,6 +136,10 @@ pub struct CertificateFacts {
     pub names: Vec<String>,
     pub key: String,
     pub until: i64,
+    /// The SHA-256 of the DER of the first certificate of the chain, as hex. Empty in a document
+    /// from before it was kept.
+    #[serde(default)]
+    pub leaf: String,
 }
 
 /// Makes certificates and looks into those of others.

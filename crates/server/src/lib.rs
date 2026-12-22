@@ -4,6 +4,7 @@ mod answer;
 mod api;
 mod changes;
 mod config;
+mod devices;
 mod door;
 mod guard;
 mod view;
