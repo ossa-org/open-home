@@ -1811,3 +1811,25 @@ async fn words_are_asked_for_from_this_site_only() {
         assert_eq!(got.status, status, "{site}");
     }
 }
+
+#[tokio::test]
+async fn nobody_waits_longer_than_five_seconds_for_words_because_of_others() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let leaves = tokio::time::timeout(Duration::from_secs(4), ask("es"));
+    let waits = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let sent = std::time::Instant::now();
+        let said = ask("es").await;
+        (said, sent.elapsed())
+    };
+    let (left, (said, took)) = tokio::join!(leaves, waits);
+    assert!(left.is_err(), "the first one went away");
+    assert_eq!(said, json!({}));
+    assert!(took < Duration::from_millis(5500), "{took:?}");
+}

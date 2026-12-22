@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::future::join_all;
-use open_home_app::{Principal, Seat};
+use open_home_app::{Health, Principal, Seat};
 use open_home_protocol::{Failure, FailureCode, PluginId};
 use serde::Deserialize;
 
@@ -166,10 +166,22 @@ async fn read(
     caller: &open_home_protocol::Caller,
     language: &str,
 ) -> Option<Texts> {
+    let deadline = tokio::time::Instant::now() + PLUGIN_WAITS;
+    ask_for(server, plugin, caller, language, deadline).await
+}
+
+/// Waits for the turn of a file and reads it, both before the same deadline.
+async fn ask_for(
+    server: &Server,
+    plugin: &PluginId,
+    caller: &open_home_protocol::Caller,
+    language: &str,
+    deadline: tokio::time::Instant,
+) -> Option<Texts> {
     server.portal.run_of(plugin)?;
     let key = (plugin.clone(), language.to_owned());
     let cell = server.words.cell(&key);
-    let mut found = cell.lock().await;
+    let mut found = tokio::time::timeout_at(deadline, cell.lock()).await.ok()?;
     let run = server.portal.run_of(plugin)?;
     if let Some(known) = found.as_ref().filter(|known| known.run == run) {
         let fresh = known.texts.is_some() || known.at.elapsed() < SILENCE_LASTS;
@@ -177,15 +189,19 @@ async fn read(
             return known.texts.clone();
         }
     }
-    let read = tokio::time::timeout(PLUGIN_WAITS, file(server, plugin, caller, language)).await;
-    let texts = read.ok().flatten().map(Arc::new);
+    let read = tokio::time::timeout_at(deadline, file(server, plugin, caller, language));
+    let texts = read.await.ok().flatten().map(Arc::new);
     let bytes = texts.as_ref().map_or(0, |texts| weight(texts));
     let texts = texts.filter(|_| server.words.weigh(&key, bytes));
-    *found = Some(Found {
-        run,
-        at: Instant::now(),
-        texts: texts.clone(),
-    });
+    let running = server.portal.plugin(plugin);
+    let running = running.is_ok_and(|view| view.health == Health::Running);
+    if texts.is_some() || running {
+        *found = Some(Found {
+            run,
+            at: Instant::now(),
+            texts: texts.clone(),
+        });
+    }
     texts
 }
 
