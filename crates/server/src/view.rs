@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Json, middleware};
 use hyper_util::rt::TokioIo;
-use open_home_app::{Secrets, SignedIn};
+use open_home_app::{Principal, Secrets, SignedIn};
 use open_home_protocol::{Caller, Failure, FailureCode, PluginId};
 use percent_encoding::percent_decode_str;
 use tokio::net::UnixStream;
@@ -94,18 +94,23 @@ async fn open(
     Who(who): Who,
     Path(plugin): Path<PluginId>,
 ) -> Answer<Json<serde_json::Value>> {
-    caller(&server, &who, &plugin)?;
+    caller(&server, &who.principal, &plugin)?;
     let ticket = server.tickets.give(plugin.clone(), &who)?;
     Ok(Json(
         serde_json::json!({ "address": format!("/plugins/{plugin}/{ticket}/") }),
     ))
 }
 
-fn caller(server: &Server, who: &SignedIn, plugin: &PluginId) -> Result<Caller, Failure> {
+/// What somebody may do in the view of a plugin, or `NotFound` when they may not open it.
+pub(crate) fn caller(
+    server: &Server,
+    who: &Principal,
+    plugin: &PluginId,
+) -> Result<Caller, Failure> {
     server
         .portal
         .hub
-        .caller(&who.principal, plugin)
+        .caller(who, plugin)
         .ok_or_else(|| Failure::new(FailureCode::NotFound, "there is no such view"))
 }
 
@@ -115,7 +120,7 @@ async fn picture(
     Who(who): Who,
     Path((plugin, path)): Path<(PluginId, String)>,
 ) -> Answer<Response> {
-    let caller = caller(&server, &who, &plugin)?;
+    let caller = caller(&server, &who.principal, &plugin)?;
     let target = target(&path, None)?;
     let request = Request::builder()
         .method(Method::GET)
@@ -173,7 +178,7 @@ async fn show(
         return open_to_the_frame(StatusCode::UNAUTHORIZED.into_response());
     };
     let outcome = async {
-        let caller = caller(&server, &who, &plugin)?;
+        let caller = caller(&server, &who.principal, &plugin)?;
         *request.uri_mut() = target(rest, request.uri().query())?;
         pass(&server, &plugin, &caller, request).await
     };
@@ -182,7 +187,7 @@ async fn show(
 }
 
 /// The path inside the view, when it stays there.
-fn target(path: &str, query: Option<&str>) -> Result<Uri, Failure> {
+pub(crate) fn target(path: &str, query: Option<&str>) -> Result<Uri, Failure> {
     let wrong = || Failure::new(FailureCode::NotFound, "there is no such page");
     let plain = percent_decode_str(path)
         .decode_utf8()
@@ -198,7 +203,7 @@ fn target(path: &str, query: Option<&str>) -> Result<Uri, Failure> {
 
 /// Passes a request to a plugin with the name and the rights of the person, and without anything
 /// that opens the portal.
-async fn pass(
+pub(crate) async fn pass(
     server: &Server,
     plugin: &PluginId,
     caller: &Caller,

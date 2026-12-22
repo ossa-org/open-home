@@ -126,6 +126,7 @@ Send `Authorization: Bearer <token>`. It is accepted on exactly these requests:
 | `GET /api/things` | The things it may see, as for a person |
 | `GET /api/changes` | A stream of server-sent events: `things` with all of them first, then `thing` for each that changes and `gone` for each that leaves |
 | `POST /api/act` | An action, with the same body as the interface sends |
+| `POST /api/words` | The names of a few texts in a language, see [Words](#words) |
 | `GET /api/device` | Who this device is: `id`, `name`, `person`, `level`, `language`, `degrees` |
 | `DELETE /api/device` | Leaves: the home forgets the device. `204` |
 
@@ -136,6 +137,26 @@ Each request reads the token, the device, the person and the role again. What a 
 A `401` means the token ended or the device was removed: do a hello and a session. `403 not paired` there means the person removed the device. The stream looks again every 15 seconds as well as at each change, and ends with the token or the device, so a client that reads it to its end has to ask again.
 
 A person removes devices under You. A device ends when its person signs out everywhere: a new password, the second step switched on, protection reset, or the person removed. It also ends after 90 days without a session, and when an archive is imported.
+
+## Words
+
+Plugins write the titles of their things in English, and bring the translations as files. A client with little memory cannot read whole files, so it asks for the few texts it shows.
+
+`POST /api/words`, body (a device has 4 KB, a person 64 KB; more gets `413`):
+
+```json
+{ "language": "pl", "words": { "lamps": ["Lamp", "Bulb"] } }
+```
+
+`language` is two or three small ASCII letters, such as `pl`. Anything else, such as `pl-PL`, a capital or a path, gets `422`. The keys of `words` are ids of plugins, and the values the English texts.
+
+Answer `200`:
+
+```json
+{ "lamps": { "Lamp": "Lampa" } }
+```
+
+Only texts that have a translation are in it, and a plugin without one is left out. That is also what a plugin gets when the caller may not see it, when it is switched off, when it does not answer in 5 seconds, or when its file is not a JSON object or is larger than 1 MB. A text that is not in the answer is shown as it is. `en` needs no file and always gets `{}`. The home reads `languages/<language>.json` from the view of the plugin, as the browser does, and keeps what it read in memory, 8 MB at most for all plugins together, only while the plugin runs on from the same start: a switch, an update, a rollback, a new install or a removal gives fresh words. Requests at the same time for one file read it once, and a plugin that did not answer is not asked again for 30 seconds. A request from another site with a cookie is refused, as for every change.
 
 ## Connections
 
