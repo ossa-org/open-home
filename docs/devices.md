@@ -32,6 +32,8 @@ commitment = sha256("open-home commit 1" \n key \n nonceD)
 
 `key` is the public key of the device and `nonceD` a fresh nonce. The device chooses both before it sees anything from the home.
 
+Every request of step 1 gets a new `nonceD`, whatever ended the attempt before it: a refusal, a lost connection or a time limit. Step 2 sends `nonceD` in the clear. A device that commits to the same one again lets somebody in the middle, who has seen it, search for a `nonceH` that makes the device show the code of the real home for a wrong key.
+
 Answer `200`:
 
 ```json
@@ -97,7 +99,7 @@ Body: `{"nonce": "<hex 32>"}`. Anyone may ask. Answer `200`:
 "open-home hello 1" \n nonce \n certificates \n sha256(pass)
 ```
 
-A paired device goes on only if `home` is the key it was paired with. Otherwise it stops, and it tells its person that this is not the home it knows.
+A paired device goes on only if `home` is the key it was paired with. It checks the signature first, since anybody in the network can answer with some key. For another key it sends nothing more on that connection and tells its person that this is not the home it knows. It keeps its keys and goes on looking for its home, so that a wrong answer cannot stop it for good.
 
 ### 2. `POST /api/device/session`
 
