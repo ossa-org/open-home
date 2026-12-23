@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -225,6 +226,9 @@ async fn plugin() {
         version: "1.0.0",
         steps: &[],
     };
+    if settings.files.join("slow").exists() {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
     let lamp = Arc::new(Lamp {
         documents: home.documents(model).await.expect("documents"),
         home: home.clone(),
@@ -242,6 +246,31 @@ async fn plugin() {
             get(|request: Request<Body>| async move {
                 let names: Vec<_> = request.headers().keys().map(ToString::to_string).collect();
                 ([(header::SET_COOKIE, "open-home=stolen")], names.join(" "))
+            }),
+        )
+        .route(
+            "/languages/pl.json",
+            get(|| async { r#"{"Lamp":"Lampa","Bulb":"Żarówka","Count":3}"# }),
+        )
+        .route(
+            "/languages/it.json",
+            get(|| async {
+                static ASKED: AtomicU32 = AtomicU32::new(0);
+                let count = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                format!(r#"{{"Lamp":"{}-{count}"}}"#, std::process::id())
+            }),
+        )
+        .route("/languages/de.json", get(|| async { "this is { not json" }))
+        .route(
+            "/languages/fr.json",
+            get(|| async { format!(r#"{{"Lamp":"{}"}}"#, "a".repeat(1024 * 1024)) }),
+        )
+        .route(
+            "/languages/es.json",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                r#"{"Lamp":"Lámpara"}"#
             }),
         )
         .route(
@@ -1479,6 +1508,9 @@ async fn a_device_gets_in_only_where_devices_may_and_only_with_its_own_header() 
         };
         assert_eq!(got.status, expected, "{method} {path}");
     }
+    let words = json!({ "language": "pl", "words": {} });
+    let words = bench.device(&token, "POST", "/api/words", words).await;
+    assert_eq!(words.status, StatusCode::OK, "words are the one more route");
     let state = bench
         .device(&token, "GET", "/api/state", Value::Null)
         .await
@@ -1610,4 +1642,225 @@ async fn a_new_password_and_the_role_of_a_person_reach_their_devices_at_once() {
         "a new password removes the devices"
     );
     bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn a_person_or_a_device_asks_for_the_few_words_it_needs() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let nobody = bench.person(&admin, "Nobody", json!([])).await;
+    let ask = async |cookie: &str, body: Value| bench.ask(cookie, "POST", "/api/words", body).await;
+
+    let asked = json!({ "language": "pl", "words": { "lamps": ["Lamp", "Unknown", "Count"] } });
+    let said = ask(&admin, asked.clone()).await;
+    assert_eq!(said.status, StatusCode::OK, "{said:?}");
+    assert_eq!(said.json(), json!({ "lamps": { "Lamp": "Lampa" } }));
+    assert_eq!(
+        ask(&admin, asked.clone()).await.json(),
+        said.json(),
+        "again"
+    );
+
+    let nothing = json!({ "language": "pl", "words": { "lamps": ["Unknown"], "other": ["Lamp"] } });
+    assert_eq!(ask(&admin, nothing).await.json(), json!({}));
+    let english = json!({ "language": "en", "words": { "lamps": ["Lamp"] } });
+    assert_eq!(ask(&admin, english).await.json(), json!({}));
+    assert_eq!(
+        ask(&nobody, asked.clone()).await.json(),
+        json!({}),
+        "out of reach"
+    );
+    assert_eq!(
+        ask("", asked.clone()).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    for language in ["de", "fr", "sv"] {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        assert_eq!(ask(&admin, body).await.json(), json!({}), "{language}");
+    }
+    for language in [
+        "../sent",
+        "..",
+        "pl/../de",
+        "PL",
+        "pl-PL",
+        "",
+        "pl.json?x",
+        "%2e%2e",
+    ] {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        let got = ask(&admin, body).await;
+        assert_eq!(got.status, StatusCode::UNPROCESSABLE_ENTITY, "{language}");
+    }
+    let wrong = ask(&admin, json!({ "language": "pl" })).await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let named = json!({ "language": "pl", "words": { "../lamps": ["Lamp"], "Lamps": ["Lamp"] } });
+    assert_eq!(ask(&admin, named).await.json(), json!({}));
+
+    let pocket = Pocket::new(1);
+    pocket.pair(&bench, &admin, "view").await;
+    let token = pocket.token(&bench).await;
+    let by_device = bench.device(&token, "POST", "/api/words", asked).await;
+    assert_eq!(by_device.json(), json!({ "lamps": { "Lamp": "Lampa" } }));
+    let long = json!({ "language": "pl", "words": { "lamps": ["a".repeat(4 * 1024)] } });
+    let too_long = bench
+        .device(&token, "POST", "/api/words", long.clone())
+        .await;
+    assert_eq!(too_long.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        ask(&admin, long).await.status,
+        StatusCode::OK,
+        "a person has more"
+    );
+    let huge = json!({ "language": "pl", "words": { "lamps": ["a".repeat(64 * 1024)] } });
+    assert_eq!(
+        ask(&admin, huge).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_that_is_off_or_silent_has_no_words() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await
+    };
+    let before = std::time::Instant::now();
+    assert_eq!(ask("es").await.json(), json!({}));
+    assert!(before.elapsed() >= Duration::from_secs(5), "it waited");
+    assert!(before.elapsed() < Duration::from_secs(15), "and no longer");
+
+    let before = std::time::Instant::now();
+    assert_eq!(ask("es").await.json(), json!({}));
+    assert!(
+        before.elapsed() < Duration::from_secs(2),
+        "silence is not asked again at once"
+    );
+
+    let said = ask("pl").await.json();
+    assert_eq!(said, json!({ "lamps": { "Lamp": "Lampa" } }));
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        let switched = bench.ask(&admin, "PUT", "/api/plugins/lamps/switch", to);
+        assert_eq!(switched.await.status, StatusCode::NO_CONTENT);
+    };
+    switch(false).await;
+    assert_eq!(ask("fr").await.json(), json!({}));
+    assert_eq!(ask("pl").await.json(), json!({}), "not from memory either");
+    switch(true).await;
+    assert_eq!(ask("pl").await.json(), said);
+}
+
+#[tokio::test]
+async fn words_are_read_once_and_do_not_outlive_the_start_of_their_plugin() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        let got = bench.ask(&admin, "POST", "/api/words", body).await;
+        got.json()["lamps"]["Lamp"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (one, two) = tokio::join!(ask("it"), ask("it"));
+    assert!(one.ends_with("-1"), "{one}");
+    assert_eq!(one, two, "one read for both");
+    assert_eq!(ask("it").await, one, "and kept");
+
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        bench
+            .ask(&admin, "PUT", "/api/plugins/lamps/switch", to)
+            .await
+    };
+    switch(false).await;
+    switch(true).await;
+    let again = ask("it").await;
+    assert!(again.ends_with("-1") && again != one, "{one} {again}");
+
+    let gone = bench.ask(&admin, "DELETE", "/api/plugins/lamps", Value::Null);
+    assert_eq!(gone.await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ask("it").await, "");
+    bench.install(&admin).await;
+    let installed = ask("it").await;
+    assert!(
+        installed.ends_with("-1") && installed != again,
+        "{again} {installed}"
+    );
+}
+
+#[tokio::test]
+async fn words_are_asked_for_from_this_site_only() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let body = json!({ "language": "pl", "words": { "lamps": ["Lamp"] } });
+    for (site, status) in [
+        ("cross-site", StatusCode::FORBIDDEN),
+        ("same-origin", StatusCode::OK),
+    ] {
+        let request = Request::post("/api/words")
+            .header(header::COOKIE, &admin)
+            .header("sec-fetch-site", site)
+            .body(Body::from(body.to_string()));
+        let got = bench.send(request.expect("request")).await;
+        assert_eq!(got.status, status, "{site}");
+    }
+}
+
+#[tokio::test]
+async fn nobody_waits_longer_than_five_seconds_for_words_because_of_others() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let leaves = tokio::time::timeout(Duration::from_secs(4), ask("es"));
+    let waits = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let sent = std::time::Instant::now();
+        let said = ask("es").await;
+        (said, sent.elapsed())
+    };
+    let (left, (said, took)) = tokio::join!(leaves, waits);
+    assert!(left.is_err(), "the first one went away");
+    assert_eq!(said, json!({}));
+    assert!(took < Duration::from_millis(5500), "{took:?}");
+}
+
+#[tokio::test]
+async fn words_are_asked_again_while_a_plugin_starts() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        bench
+            .ask(&admin, "PUT", "/api/plugins/lamps/switch", to)
+            .await
+    };
+    switch(false).await;
+    std::fs::write(bench.directory.path().join("files/lamps/slow"), "").expect("marker");
+    let starting = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        ask("pl").await
+    };
+    let (switched, early) = tokio::join!(switch(true), starting);
+    assert_eq!(switched.status, StatusCode::NO_CONTENT);
+    assert_eq!(early, json!({}), "it was not up yet");
+    let said = json!({ "lamps": { "Lamp": "Lampa" } });
+    assert_eq!(ask("pl").await, said, "and that was not kept");
 }

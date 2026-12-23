@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::Server;
 use crate::answer::{Answer, finish};
 use crate::guard::{Admin, Anyone, Who, cookies, device, origin, same_site};
-use crate::{changes, devices};
+use crate::{changes, devices, words};
 
 const PACKAGE_BYTES: usize = 200 * 1024 * 1024;
 const AUDIT_SHOWN: usize = 200;
@@ -95,6 +95,7 @@ pub fn routes(server: Server) -> Router {
         .route("/api/archive", get(export).post(import))
         .route("/api/audit", get(audit))
         .merge(devices::routes())
+        .merge(words::routes())
         .route("/api/{*rest}", get(nothing))
         .route_layer(middleware::from_fn(same_site))
         .route("/health", get(|| async { "ok" }))

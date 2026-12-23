@@ -17,9 +17,11 @@ A device has a key of its own and the home has one too. A person joins them by t
 | Approval | The person types the code in the portal they already use, with their password, and chooses `view` or `control`. Wrong codes are counted. At most 20 devices a person |
 | Session | The device signs a pass of the home with its key. It gets a token for an hour, kept as a digest in memory, one for each device |
 | Rights | Every request reads token, device, person and role again. The role of the person, each grant lowered to the level of the device, and never `manage` |
-| Routes | A token works for `GET /api/things`, `GET /api/changes`, `POST /api/act` and `GET` and `DELETE /api/device`. Everything else takes a browser session and refuses a device. A request with an `Authorization` header never falls back to a cookie |
+| Routes | A token works for `GET /api/things`, `GET /api/changes`, `POST /api/act`, `POST /api/words` and `GET` and `DELETE /api/device`. Everything else takes a browser session and refuses a device. A request with an `Authorization` header never falls back to a cookie |
 | Ending | Removed under You. `end_sessions` removes the devices of the person, so each way of signing out everywhere does it. 90 days without a session end a device. The time of use only moves forward. An import of an archive removes all of them, before it writes and again after it was read back |
 | Connections | A client checks the leaf of the connection against the list of leaves that the home signs, before a secret goes over it |
+
+`POST /api/words` is a route of devices because a small client cannot read the files of translations. It answers a few texts from a language that is a plain tag, for the plugins that the caller may see. The path read from a plugin is built by the home from that tag alone, never from the caller.
 
 Devices are in their own collection, which is not in an archive: a restore must not bring back a device that was removed, and a key means nothing in another home. The home does not trust a clock of a device, which may have none: nonces give freshness.
 

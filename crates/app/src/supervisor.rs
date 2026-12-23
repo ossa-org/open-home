@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -41,7 +42,10 @@ pub struct LogEntry {
 
 type Log = Arc<Mutex<VecDeque<LogEntry>>>;
 
+static RUNS: AtomicU64 = AtomicU64::new(1);
+
 struct Slot {
+    run: u64,
     health: watch::Receiver<Health>,
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
@@ -87,6 +91,7 @@ impl Supervisor {
             stopped,
         };
         let slot = Slot {
+            run: RUNS.fetch_add(1, Ordering::Relaxed),
             health: seen,
             stop,
             task: tokio::spawn(keeper.keep()),
@@ -132,6 +137,13 @@ impl Supervisor {
             .unwrap_or_else(PoisonError::into_inner)
             .get(plugin)
             .map_or(Health::Stopped, |slot| slot.health.borrow().clone())
+    }
+
+    /// Which start of the plugin this is: it changes with every install, update, rollback and
+    /// switch, and is none while the plugin is stopped or removed.
+    pub fn run(&self, plugin: &PluginId) -> Option<u64> {
+        let slots = self.slots.lock().unwrap_or_else(PoisonError::into_inner);
+        slots.get(plugin).map(|slot| slot.run)
     }
 
     /// Waits until the plugin runs, or says why it does not.

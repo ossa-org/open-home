@@ -67,6 +67,12 @@ impl Portal {
         }
     }
 
+    /// The start of a plugin that is running now, which changes whenever its package or its switch
+    /// does. Nothing for a plugin that is off or gone.
+    pub fn run_of(&self, id: &PluginId) -> Option<u64> {
+        self.supervisor.run(id)
+    }
+
     pub fn lines(&self, id: &PluginId) -> Vec<LogEntry> {
         self.supervisor.lines(id)
     }
