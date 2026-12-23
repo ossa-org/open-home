@@ -100,9 +100,13 @@ export function stepOf(schema: Schema): number {
 }
 
 /** A value as people read it. */
-export function wordsFor(value: unknown, property: Pick<Property, "unit" | "type"> = {}): string {
+export function wordsFor(value: unknown, property: Pick<Property, "unit" | "type" | "oneOf"> = {}): string {
   if (value === null || value === undefined || value === "") {
     return "–";
+  }
+  const title = property.oneOf?.find((option) => option.const === value)?.title;
+  if (title) {
+    return heard(title);
   }
   if (typeof value === "boolean") {
     return value ? t("Yes") : t("No");
@@ -135,6 +139,9 @@ export function actionsOf({ thing, level }: Shown): [string, ActionSpec][] {
 
 const ORDER: (Meaning | undefined)[] = ["on-off", "level", "color-temperature", "color"];
 
+/** Whether a value has parts, so that only a control made for it can show it. */
+export const hasParts = ({ type }: Schema) => type === "object" || type === "array";
+
 /** Properties worth a row, the ones with a known meaning first. */
 export function rowsOf(thing: Thing): [string, Property][] {
   const place = (property: Property) => {
@@ -142,7 +149,7 @@ export function rowsOf(thing: Thing): [string, Property][] {
     return at < 0 ? ORDER.length : at;
   };
   return Object.entries(thing.properties ?? {})
-    .filter(([, property]) => !property.secret || property.writable)
+    .filter(([, property]) => property.writable || !(property.secret || hasParts(property)))
     .filter(([, property]) => property.means !== "status" && property.means !== "tone")
     .sort(([, left], [, right]) => place(left) - place(right));
 }

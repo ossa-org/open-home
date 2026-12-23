@@ -71,6 +71,24 @@ it("shows everything about a thing and changes it there", async () => {
   expect(home.queryByRole("dialog")).toBeNull();
 });
 
+it("shows a choice by its title and no list or color in letters", async () => {
+  const weather = lamp("garden", "Garden", {
+    properties: {
+      sky: { type: "string", title: "Sky", oneOf: [{ const: "fair", title: "Partly cloudy" }] },
+      days: { type: "array", title: "Forecast" },
+      shade: { type: "object", title: "Shade", means: "color", writable: true },
+    },
+    values: { sky: "fair", days: [{ low: -5 }], shade: { hue: 40, saturation: 70 } },
+    actions: {},
+  });
+  const home = await openHome({ things: [{ ...weather, level: "view" }] });
+  await home.user.click((await home.findAllByRole("button", { name: /^Garden/ }))[0]);
+  const sheet = within(home.getByRole("dialog"));
+  sheet.getByText("Partly cloudy");
+  expect(sheet.queryByText("Forecast")).toBeNull();
+  expect(sheet.queryByText("Shade")).toBeNull();
+});
+
 it("gives somebody who may only look no controls", async () => {
   const home = await openHome({ me: { ...ALA, admin: false }, things: [{ ...desk(), level: "view" }] });
   await home.user.click((await home.findAllByRole("button", { name: /^Desk lamp/ }))[0]);

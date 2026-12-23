@@ -2,7 +2,7 @@ import { read, typed } from "../degrees";
 import { t } from "../i18n";
 import { useState } from "react";
 import type { Property, Schema, Shown } from "../types";
-import { choicesOf, controlOf, inputOf, labelOf, stepOf, wordsFor, type Control } from "./describe";
+import { choicesOf, controlOf, hasParts, inputOf, labelOf, stepOf, wordsFor, type Control } from "./describe";
 import { useValue } from "./useValue";
 
 type InputProps = {
@@ -166,9 +166,13 @@ type PropertyRowProps = {
 export function PropertyRow({ shown, name, property, onProblem }: PropertyRowProps) {
   const [value, send] = useValue(shown, name, onProblem);
   const isAway = shown.thing.available === false;
+  const control = isAway ? "value" : controlOf(property, shown.level);
+  if (control === "value" && hasParts(property)) {
+    return null;
+  }
   return (
     <Input
-      control={isAway ? "value" : controlOf(property, shown.level)}
+      control={control}
       schema={property}
       label={labelOf(name, property.title)}
       value={value}

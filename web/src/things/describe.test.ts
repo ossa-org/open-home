@@ -143,6 +143,23 @@ describe("a thing", () => {
     };
     expect(rowsOf(thing({ properties })).map(([name]) => name)).toEqual(["on", "bri", "effect"]);
   });
+
+  it("leaves out a list and an object that nobody can change", () => {
+    const properties: Thing["properties"] = {
+      days: { type: "array" },
+      spot: { type: "object" },
+      color: { type: "object", means: "color", writable: true },
+      sky: { type: "string" },
+    };
+    expect(rowsOf(thing({ properties })).map(([name]) => name)).toEqual(["color", "sky"]);
+  });
+
+  it("says a choice by its title", () => {
+    const sky = { type: "string", oneOf: [{ const: "fair", title: "Partly cloudy" }, { const: "fog" }] };
+    expect(wordsFor("fair", sky)).toBe("Partly cloudy");
+    expect(wordsFor("fog", sky)).toBe("Fog");
+    expect(wordsFor(1, { type: "integer", oneOf: [{ const: 1, title: "Low" }] })).toBe("Low");
+  });
 });
 
 it("a step is as fine as the range", () => {
