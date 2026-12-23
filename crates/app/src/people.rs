@@ -4,10 +4,11 @@ use std::time::Duration;
 use open_home_documents::Documents;
 use open_home_protocol::{Access, Failure, FailureCode, Level, Target};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 use tokio::time::Instant;
 
 use crate::attempts::Attempts;
+use crate::devices::Devices;
 use crate::guards::Guard;
 use crate::passes::Passes;
 use crate::puzzle::Puzzles;
@@ -118,7 +119,8 @@ pub struct People {
     pub(crate) secrets: Secrets,
     pub(crate) passes: Passes,
     pub puzzles: Puzzles,
-    attempts: Attempts,
+    pub(crate) attempts: Attempts,
+    pub(crate) devices: Devices,
     opened: Instant,
     nobody: String,
 }
@@ -135,7 +137,8 @@ impl People {
             people: Shelf::open(documents.clone(), "people").await?,
             roles: Shelf::open(documents.clone(), "roles").await?,
             sessions: Shelf::open(documents.clone(), "sessions").await?,
-            guards: Shelf::open(documents, "guards").await?,
+            guards: Shelf::open(documents.clone(), "guards").await?,
+            devices: Devices::open(documents, &secrets).await?,
             changing: Mutex::default(),
             passes: Passes::new(secrets.clone()),
             secrets,
@@ -309,11 +312,7 @@ impl People {
             .get(session)
             .filter(|kept| kept.until > now())?;
         let person = self.people.get(&kept.person)?;
-        let access = self
-            .roles
-            .get(&person.role)
-            .map(|role| role.grants.clone())
-            .unwrap_or_default();
+        let access = self.grants_of(&person.role);
         Some(SignedIn {
             id: person.id.clone(),
             language: person.language.clone(),
@@ -329,6 +328,11 @@ impl People {
                 access,
             },
         })
+    }
+
+    pub(crate) fn grants_of(&self, role: &str) -> Access {
+        let found = self.roles.get(role);
+        found.map(|role| role.grants.clone()).unwrap_or_default()
     }
 
     pub fn all(&self) -> Vec<Arc<Person>> {
@@ -411,13 +415,13 @@ impl People {
     ) -> Outcome<()> {
         strong(&password, &self.person(id)?.name)?;
         let password = Secrets::hash(password).await?;
-        let _turn = self.changing.lock().await;
+        let turn = self.changing.lock().await;
         let person = Person {
             password,
             ..Person::clone(&*self.person(id)?)
         };
         self.people.put(id, person).await?;
-        self.end_sessions(id, except).await?;
+        self.end_sessions(id, except, &turn).await?;
         if let Some((session, kept)) = except.and_then(|id| Some((id, self.sessions.get(id)?))) {
             let kept = Session {
                 weak: false,
@@ -442,7 +446,8 @@ impl People {
 
     /// Signs the person out on every device but this one.
     pub async fn sign_out_others(&self, who: &SignedIn) -> Outcome<()> {
-        self.end_sessions(&who.id, Some(&who.session)).await
+        let turn = self.changing.lock().await;
+        self.end_sessions(&who.id, Some(&who.session), &turn).await
     }
 
     /// Lets somebody in who lost everything: a new password, and nothing else to show. It is for
@@ -461,11 +466,11 @@ impl People {
     }
 
     pub async fn remove(&self, id: &str) -> Outcome<()> {
-        let _turn = self.changing.lock().await;
+        let turn = self.changing.lock().await;
         if self.person(id)?.role == Role::ADMINISTRATOR {
             self.keep_an_administrator(id)?;
         }
-        self.end_sessions(id, None).await?;
+        self.end_sessions(id, None, &turn).await?;
         self.guards.remove(id).await?;
         self.people.remove(id).await
     }
@@ -569,11 +574,18 @@ impl People {
         all
     }
 
-    pub(crate) async fn end_sessions(&self, person: &str, except: Option<&str>) -> Outcome<()> {
+    /// Signs a person out everywhere but in `except`, and removes all their devices. The proof is
+    /// that the lock of changes is held.
+    pub(crate) async fn end_sessions(
+        &self,
+        person: &str,
+        except: Option<&str>,
+        turn: &MutexGuard<'_, ()>,
+    ) -> Outcome<()> {
         for session in self.sessions_of(person, except) {
             self.sessions.remove(&session).await?;
         }
-        Ok(())
+        self.end_devices(person, turn).await
     }
 
     #[cfg(test)]

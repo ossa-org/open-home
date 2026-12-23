@@ -25,6 +25,7 @@ chacha20poly1305 = "0.11"
 data-encoding = "2"
 getrandom = "0.4"
 hmac = "0.13"
+p256 = { version = "0.14", features = ["ecdsa"] }
 percent-encoding = "2"
 sha1 = "0.11"
 sha2 = "0.11"
@@ -35,5 +36,4 @@ zxcvbn = "3"
 
 [dev-dependencies]
 open-home-plugin.workspace = true
-p256 = { version = "0.14", features = ["ecdsa"] }
 tokio = { workspace = true, features = ["test-util"] }

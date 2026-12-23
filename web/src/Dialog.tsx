@@ -1,18 +1,39 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { ending, problemText, push } from "./styles";
 
 type DialogProps = { label: string; onClose: () => void; children: ReactNode };
 
+const openers = new WeakMap<HTMLDialogElement, Element | null>();
+
+/** Focuses what opened a dialog. When that was in a dialog which is gone, it is what opened that one. */
+function goBack(opener: Element | null) {
+  let to = opener;
+  while (to && !to.isConnected) {
+    const gone = to.closest("dialog");
+    to = (gone && openers.get(gone)) ?? null;
+  }
+  if (to instanceof HTMLElement) {
+    to.focus();
+  }
+}
+
 /** A sheet that closes on Escape and on a click outside it. */
 export function Dialog({ label, onClose, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const [opener] = useState(() => document.activeElement);
 
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => dialog?.close();
-  }, []);
+    if (dialog) {
+      openers.set(dialog, opener);
+      dialog.showModal();
+    }
+    return () => {
+      dialog?.close();
+      goBack(opener);
+    };
+  }, [opener]);
 
   return (
     <dialog
@@ -29,7 +50,7 @@ export function Dialog({ label, onClose, children }: DialogProps) {
         }
       }}
     >
-      <div className="grid justify-items-center gap-3 p-6 text-center">{children}</div>
+      <div className="grid grid-cols-[minmax(0,1fr)] justify-items-center gap-3 p-6 text-center wrap-anywhere">{children}</div>
     </dialog>
   );
 }

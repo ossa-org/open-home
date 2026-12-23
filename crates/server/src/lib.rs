@@ -4,9 +4,11 @@ mod answer;
 mod api;
 mod changes;
 mod config;
+mod devices;
 mod door;
 mod guard;
 mod view;
+mod words;
 
 pub use config::{Config, secrets};
 pub use door::Door;
@@ -27,6 +29,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::view::Tickets;
+use crate::words::Words;
 
 const CARE_EVERY: Duration = Duration::from_secs(60);
 const DATABASE_TRIES: u32 = 30;
@@ -38,6 +41,7 @@ const POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; 
 pub(crate) struct Server {
     pub portal: Arc<Portal>,
     pub tickets: Arc<Tickets>,
+    pub words: Arc<Words>,
     pub metrics_token: Option<Arc<str>>,
 }
 
@@ -104,6 +108,7 @@ pub fn router(portal: Arc<Portal>, config: &Config) -> Router {
     let server = Server {
         portal,
         tickets: Arc::default(),
+        words: Arc::default(),
         metrics_token: config.metrics_token.as_deref().map(Into::into),
     };
     let set =

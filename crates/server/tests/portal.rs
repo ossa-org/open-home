@@ -3,6 +3,7 @@
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -15,11 +16,16 @@ use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::BodyExt;
 use open_home_app::{Place, Portal};
 use open_home_plugin::documents::{Documents, Model};
-use open_home_plugin::protocol::{Act, Action, Failure, Kind, Level, Property, Thing};
+use open_home_plugin::protocol::{
+    Act, Action, ActionSpec, EventReport, Failure, Kind, Level, Property, Thing,
+};
 use open_home_plugin::{App, BusDocuments, Home, Settings, view::Person};
 use open_home_server::{Config, open, router};
+use p256::ecdsa::signature::{Signer, Verifier};
+use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use serde_json::{Value, json};
 use sha1::Sha1;
+use sha2::{Digest, Sha256};
 use tower::ServiceExt;
 
 const PASSWORD: &str = "correct horse battery";
@@ -36,7 +42,8 @@ impl Lamp {
         let lamp = Thing::new("lamp", "Lamp")
             .area("Kitchen")
             .is(Kind::LIGHT)
-            .property("on", Property::on_off().writable(), on);
+            .property("on", Property::on_off().writable(), on)
+            .action("storm", ActionSpec::new("Storm"));
         self.home.put(&lamp).await.expect("put");
     }
 }
@@ -44,6 +51,15 @@ impl Lamp {
 #[async_trait::async_trait]
 impl App for Lamp {
     async fn act(&self, act: Act) -> Result<Value, Failure> {
+        if matches!(&act.action, Action::Call { action, .. } if action == "storm") {
+            let home = self.home.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    let _ = home.emit(&EventReport::new("lamp", "flash")).await;
+                }
+            });
+        }
         if let Action::Write { property, value } = act.action {
             let kept = self.documents.put("lamps", "on", value.clone()).await;
             kept.map_err(Failure::failed)?;
@@ -210,6 +226,9 @@ async fn plugin() {
         version: "1.0.0",
         steps: &[],
     };
+    if settings.files.join("slow").exists() {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
     let lamp = Arc::new(Lamp {
         documents: home.documents(model).await.expect("documents"),
         home: home.clone(),
@@ -227,6 +246,31 @@ async fn plugin() {
             get(|request: Request<Body>| async move {
                 let names: Vec<_> = request.headers().keys().map(ToString::to_string).collect();
                 ([(header::SET_COOKIE, "open-home=stolen")], names.join(" "))
+            }),
+        )
+        .route(
+            "/languages/pl.json",
+            get(|| async { r#"{"Lamp":"Lampa","Bulb":"Żarówka","Count":3}"# }),
+        )
+        .route(
+            "/languages/it.json",
+            get(|| async {
+                static ASKED: AtomicU32 = AtomicU32::new(0);
+                let count = ASKED.fetch_add(1, Ordering::Relaxed) + 1;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                format!(r#"{{"Lamp":"{}-{count}"}}"#, std::process::id())
+            }),
+        )
+        .route("/languages/de.json", get(|| async { "this is { not json" }))
+        .route(
+            "/languages/fr.json",
+            get(|| async { format!(r#"{{"Lamp":"{}"}}"#, "a".repeat(1024 * 1024)) }),
+        )
+        .route(
+            "/languages/es.json",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                r#"{"Lamp":"Lámpara"}"#
             }),
         )
         .route(
@@ -367,6 +411,17 @@ impl Bench {
             .header(header::COOKIE, cookie)
             .header(header::CONTENT_TYPE, "application/json")
             .header("sec-fetch-site", "same-origin")
+            .body(Body::from(body.to_string()));
+        self.send(request.expect("request")).await
+    }
+
+    /// A request of a device, with its token and without a cookie.
+    async fn device(&self, token: &str, method: &str, path: &str, body: Value) -> Got {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()));
         self.send(request.expect("request")).await
     }
@@ -913,4 +968,899 @@ async fn a_plugin_is_switched_off_and_looked_into() {
         boards("DELETE", Value::Null).await.status,
         StatusCode::NO_CONTENT
     );
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn digest(text: &str) -> String {
+    hex(&Sha256::digest(text.as_bytes()))
+}
+
+fn lines(parts: &[&str]) -> String {
+    parts.join("\n")
+}
+
+/// A device with a key of its own. It writes the protocol of `docs/devices.md` by itself.
+struct Pocket {
+    key: SigningKey,
+    nonce: String,
+}
+
+impl Pocket {
+    fn new(seed: u8) -> Self {
+        Self {
+            key: SigningKey::from_slice(&[seed; 32]).expect("key"),
+            nonce: hex(&[seed.wrapping_add(100); 32]),
+        }
+    }
+
+    fn public(&self) -> String {
+        hex(self.key.verifying_key().to_sec1_point(true).as_bytes())
+    }
+
+    fn sign(&self, message: &str) -> String {
+        let signature: Signature = self.key.sign(message.as_bytes());
+        hex(&signature.to_bytes())
+    }
+
+    async fn begin(&self, bench: &Bench) -> Got {
+        let commitment = digest(&lines(&["open-home commit 1", &self.public(), &self.nonce]));
+        let body = json!({ "commitment": commitment });
+        bench.ask("", "POST", "/api/device/pair", body).await
+    }
+
+    async fn join(&self, bench: &Bench, begun: &Value, name: &str) -> Got {
+        let ticket = begun["ticket"].as_str().expect("ticket");
+        let message = lines(&[
+            "open-home join 1",
+            begun["home"].as_str().expect("home"),
+            &digest(ticket),
+            &digest(name),
+        ]);
+        let body = json!({
+            "ticket": ticket, "key": self.public(), "nonce": self.nonce,
+            "name": name, "signature": self.sign(&message)
+        });
+        bench.ask("", "PUT", "/api/device/pair", body).await
+    }
+
+    fn code(&self, begun: &Value) -> String {
+        let home = begun["home"].as_str().expect("home");
+        let nonce = begun["nonce"].as_str().expect("nonce");
+        let hash = Sha256::digest(
+            lines(&["open-home code 1", &self.public(), home, &self.nonce, nonce]).as_bytes(),
+        );
+        let bits = u32::from_be_bytes([hash[0], hash[1], hash[2], hash[3]]) >> 2;
+        let symbols = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+        (0..6)
+            .rev()
+            .map(|at| char::from(symbols[((bits >> (5 * at)) & 31) as usize]))
+            .collect()
+    }
+
+    /// The two requests of a device, with the window of the person open.
+    async fn ask_to_join(&self, bench: &Bench, name: &str) -> (Value, String) {
+        let begun = self.begin(bench).await;
+        assert_eq!(begun.status, StatusCode::OK, "{begun:?}");
+        let begun = begun.json();
+        let joined = self.join(bench, &begun, name).await;
+        assert_eq!(joined.status, StatusCode::NO_CONTENT, "{joined:?}");
+        let code = self.code(&begun);
+        (begun, code)
+    }
+
+    async fn pair(&self, bench: &Bench, cookie: &str, level: &str) -> Value {
+        let window = bench.ask(cookie, "POST", "/api/devices/window", Value::Null);
+        assert_eq!(window.await.status, StatusCode::OK);
+        let (_, code) = self.ask_to_join(bench, "Pocket").await;
+        let typed = json!({ "code": code, "level": level, "password": PASSWORD });
+        let added = bench.ask(cookie, "POST", "/api/devices", typed).await;
+        assert_eq!(added.status, StatusCode::OK, "{added:?}");
+        added.json()
+    }
+
+    async fn hello(&self, bench: &Bench) -> Value {
+        let body = json!({ "nonce": hex(&[7; 32]) });
+        let hello = bench.ask("", "POST", "/api/device/hello", body).await;
+        assert_eq!(hello.status, StatusCode::OK, "{hello:?}");
+        hello.json()
+    }
+
+    async fn session(&self, bench: &Bench, hello: &Value) -> Got {
+        let home = hello["home"].as_str().expect("home");
+        let pass = hello["pass"].as_str().expect("pass");
+        let message = lines(&["open-home session 1", home, &digest(pass)]);
+        let body = json!({ "key": self.public(), "pass": pass, "signature": self.sign(&message) });
+        bench.ask("", "POST", "/api/device/session", body).await
+    }
+
+    async fn token(&self, bench: &Bench) -> String {
+        let hello = self.hello(bench).await;
+        let session = self.session(bench, &hello).await;
+        assert_eq!(session.status, StatusCode::OK, "{session:?}");
+        session.json()["token"].as_str().expect("token").to_owned()
+    }
+}
+
+fn is_signed(key: &str, message: &str, signature: &str) -> bool {
+    let key = (0..key.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&key[at..at + 2], 16).expect("hex"))
+        .collect::<Vec<_>>();
+    let signature = (0..signature.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&signature[at..at + 2], 16).expect("hex"))
+        .collect::<Vec<_>>();
+    let key = VerifyingKey::from_sec1_bytes(&key).expect("key");
+    let signature = Signature::from_slice(&signature).expect("signature");
+    key.verify(message.as_bytes(), &signature).is_ok()
+}
+
+fn said(got: &Got) -> String {
+    got.json()["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_device_pairs_by_a_code_and_plays_the_whole_way() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let pocket = Pocket::new(1);
+
+    let closed = pocket.begin(&bench).await;
+    assert_eq!(closed.status, StatusCode::FORBIDDEN);
+    assert_eq!(said(&closed), "nobody is adding a device");
+    let window = bench
+        .ask(&admin, "POST", "/api/devices/window", Value::Null)
+        .await;
+    assert_eq!(window.status, StatusCode::OK);
+    assert!(window.json()["until"].as_i64().expect("until") > 0);
+
+    let begun = pocket.begin(&bench).await.json();
+    let leaves = begun["certificates"].as_str().expect("certificates");
+    assert!(leaves.split(',').count() == 2 && leaves.split(',').all(|one| one.len() == 64));
+    let commitment = digest(&lines(&[
+        "open-home commit 1",
+        &pocket.public(),
+        &pocket.nonce,
+    ]));
+    let message = lines(&[
+        "open-home pair 1",
+        &commitment,
+        begun["nonce"].as_str().expect("nonce"),
+        leaves,
+        &digest(begun["ticket"].as_str().expect("ticket")),
+    ]);
+    let home = begun["home"].as_str().expect("home");
+    assert!(is_signed(
+        home,
+        &message,
+        begun["signature"].as_str().expect("signature")
+    ));
+    let joined = pocket.join(&bench, &begun, "Pocket").await;
+    assert_eq!(joined.status, StatusCode::NO_CONTENT, "{joined:?}");
+    assert_eq!(bench.get(&admin, "/api/devices").await.json(), json!([]));
+
+    let typed = json!({ "code": pocket.code(&begun), "level": "control", "password": PASSWORD });
+    let added = bench.ask(&admin, "POST", "/api/devices", typed).await;
+    assert_eq!(added.status, StatusCode::OK, "{added:?}");
+    let added = added.json();
+    assert_eq!(
+        (&added["name"], &added["level"]),
+        (&json!("Pocket"), &json!("control"))
+    );
+    let listed = bench.get(&admin, "/api/devices").await.json();
+    assert_eq!(listed[0]["id"], added["id"]);
+    assert!(!listed.to_string().contains(&pocket.public()));
+    assert_eq!(
+        pocket.begin(&bench).await.status,
+        StatusCode::FORBIDDEN,
+        "the window closed"
+    );
+
+    let hello = pocket.hello(&bench).await;
+    let message = lines(&[
+        "open-home hello 1",
+        &hex(&[7; 32]),
+        hello["certificates"].as_str().expect("certificates"),
+        &digest(hello["pass"].as_str().expect("pass")),
+    ]);
+    assert!(is_signed(
+        home,
+        &message,
+        hello["signature"].as_str().expect("signature")
+    ));
+    let session = pocket.session(&bench, &hello).await;
+    assert_eq!(session.status, StatusCode::OK, "{session:?}");
+    let session = session.json();
+    assert_eq!(
+        (&session["seconds"], &session["name"], &session["person"]),
+        (&json!(3600), &json!("Pocket"), &json!("Ala"))
+    );
+    let token = session["token"].as_str().expect("token").to_owned();
+
+    let me = bench
+        .device(&token, "GET", "/api/device", Value::Null)
+        .await
+        .json();
+    assert_eq!(
+        (&me["name"], &me["person"], &me["level"]),
+        (&json!("Pocket"), &json!("Ala"), &json!("control"))
+    );
+    let things = bench
+        .device(&token, "GET", "/api/things", Value::Null)
+        .await;
+    assert_eq!(things.json()[0]["thing"]["id"], "lamp");
+    assert_eq!(things.json()[0]["level"], "control");
+    let act = json!({
+        "plugin": "lamps", "thing": "lamp", "do": { "write": { "property": "on", "value": true } }
+    });
+    let acted = bench.device(&token, "POST", "/api/act", act).await;
+    assert_eq!(acted.status, StatusCode::OK, "{acted:?}");
+    assert_eq!(bench.is_on(&admin).await, json!(true));
+
+    let request = Request::get("/api/changes")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let response = bench.router.clone().oneshot(request).await.expect("stream");
+    assert_eq!(response.status(), StatusCode::OK);
+    let mut body = response.into_body();
+    let mut next = async || {
+        let frame = tokio::time::timeout(Duration::from_secs(60), body.frame()).await;
+        frame.expect("in time").map(|frame| frame.expect("frame"))
+    };
+    let first = next().await.expect("first").into_data().expect("data");
+    assert!(String::from_utf8_lossy(&first).starts_with("event: things\n"));
+
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let audit = bench.get(&admin, "/api/audit").await.text();
+    assert!(audit.contains("Ala \u{b7} Pocket"), "{audit}");
+    assert!(audit.contains("\"add device\""), "{audit}");
+    assert!(audit.contains("Pocket (control)"), "{audit}");
+    let secrets = [
+        pocket.public(),
+        token.clone(),
+        pocket.code(&begun),
+        hello["pass"].to_string(),
+    ];
+    for secret in secrets {
+        let secret = secret.trim_matches('"');
+        assert!(!audit.contains(secret), "{secret} is in the audit");
+    }
+    let ticket = begun["ticket"].as_str().expect("ticket");
+    assert!(!audit.contains(ticket) && !audit.contains(&pocket.nonce));
+
+    let id = added["id"].as_str().expect("id");
+    let removed = bench
+        .ask(&admin, "DELETE", &format!("/api/devices/{id}"), Value::Null)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    let after = bench
+        .device(&token, "GET", "/api/things", Value::Null)
+        .await;
+    assert_eq!(after.status, StatusCode::UNAUTHORIZED);
+    tokio::time::pause();
+    loop {
+        let more = next().await;
+        if more.is_none() {
+            break;
+        }
+    }
+    let again = pocket.hello(&bench).await;
+    let refused = pocket.session(&bench, &again).await;
+    assert_eq!(
+        (refused.status, said(&refused)),
+        (StatusCode::FORBIDDEN, "not paired".to_owned())
+    );
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn the_stream_of_a_removed_device_ends_though_a_plugin_sends_events_all_the_time() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let pocket = Pocket::new(1);
+    let added = pocket.pair(&bench, &admin, "control").await;
+    let token = pocket.token(&bench).await;
+    let request = Request::get("/api/changes")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .expect("request");
+    let response = bench.router.clone().oneshot(request).await.expect("stream");
+    let mut body = response.into_body();
+    let first = body.frame().await.expect("first").expect("frame");
+    assert!(first.into_data().is_ok());
+
+    let storm = json!({ "plugin": "lamps", "thing": "lamp", "do": { "call": { "action": "storm", "input": null } } });
+    let started = bench.ask(&admin, "POST", "/api/act", storm).await;
+    assert_eq!(started.status, StatusCode::OK, "{started:?}");
+    let id = added["id"].as_str().expect("id");
+    let removed = bench
+        .ask(&admin, "DELETE", &format!("/api/devices/{id}"), Value::Null)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    let ended = tokio::time::timeout(Duration::from_secs(40), async {
+        while body.frame().await.is_some() {}
+    });
+    assert!(ended.await.is_ok(), "the stream is still open");
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn pairing_is_refused_for_everything_that_does_not_fit() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let (pocket, other) = (Pocket::new(1), Pocket::new(2));
+    let window = || bench.ask(&admin, "POST", "/api/devices/window", Value::Null);
+    let typed = |code: &str, level: &str, password: &str| {
+        let body = json!({ "code": code, "level": level, "password": password });
+        bench.ask(&admin, "POST", "/api/devices", body)
+    };
+    assert_eq!(
+        typed("ABCDEF", "view", PASSWORD).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let no_session = bench
+        .ask("", "POST", "/api/devices/window", Value::Null)
+        .await;
+    assert_eq!(no_session.status, StatusCode::UNAUTHORIZED);
+    window().await;
+
+    let begun = pocket.begin(&bench).await.json();
+    let joined = pocket.join(&bench, &begun, "Pocket").await;
+    assert_eq!(joined.status, StatusCode::NO_CONTENT);
+    let again = pocket.join(&bench, &begun, "Pocket").await;
+    assert_eq!(
+        (again.status, said(&again)),
+        (
+            StatusCode::FORBIDDEN,
+            "this took too long, start again".to_owned()
+        )
+    );
+    let code = pocket.code(&begun);
+    assert_eq!(
+        typed(&code, "manage", PASSWORD).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        typed(&code, "root", PASSWORD).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let wrong = typed(&code, "view", "wrong password").await;
+    assert_eq!(
+        (wrong.status, said(&wrong)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "wrong current password".to_owned()
+        )
+    );
+    let miss = if code.starts_with('0') { "1" } else { "0" };
+    let miss = typed(&format!("{miss}{}", &code[1..]), "view", PASSWORD).await;
+    assert_eq!(
+        (miss.status, said(&miss)),
+        (StatusCode::FORBIDDEN, "this code is not right".to_owned())
+    );
+
+    let begun = other.begin(&bench).await.json();
+    let name = other.join(&bench, &begun, "Pocket\u{202e}").await;
+    assert_eq!(name.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let stolen = pocket.join(&bench, &begun, "Pocket").await;
+    assert_eq!(
+        stolen.status,
+        StatusCode::FORBIDDEN,
+        "a ticket is for the key that committed"
+    );
+    let wrong = bench
+        .ask(
+            "",
+            "PUT",
+            "/api/device/pair",
+            json!({
+                "ticket": begun["ticket"], "key": other.public(), "nonce": other.nonce,
+                "name": "Other", "signature": other.sign("not the text")
+            }),
+        )
+        .await;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN, "a wrong signature");
+    let fresh = bench
+        .ask(
+            "",
+            "PUT",
+            "/api/device/pair",
+            json!({
+                "ticket": "00", "key": other.public(), "nonce": other.nonce,
+                "name": "Other", "signature": "00".repeat(64)
+            }),
+        )
+        .await;
+    assert_eq!(
+        fresh.status,
+        StatusCode::FORBIDDEN,
+        "a ticket that is not one"
+    );
+    let bad = bench
+        .ask(
+            "",
+            "POST",
+            "/api/device/pair",
+            json!({ "commitment": "zz" }),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let bad = bench
+        .ask("", "POST", "/api/device/pair", json!({ "nothing": 1 }))
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (_, code) = other.ask_to_join(&bench, "Other").await;
+    let added = typed(&code, "view", PASSWORD).await;
+    assert_eq!(added.status, StatusCode::OK, "{added:?}");
+    window().await;
+    let begun = other.begin(&bench).await.json();
+    let known = other.join(&bench, &begun, "Other").await;
+    assert_eq!(known.status, StatusCode::FORBIDDEN, "a key that is known");
+
+    let stranger = Pocket::new(3);
+    let hello = stranger.hello(&bench).await;
+    let unknown = stranger.session(&bench, &hello).await;
+    assert_eq!(
+        (unknown.status, said(&unknown)),
+        (StatusCode::FORBIDDEN, "not paired".to_owned())
+    );
+    let hello = other.hello(&bench).await;
+    let first = other.session(&bench, &hello).await;
+    assert_eq!(first.status, StatusCode::OK);
+    let twice = other.session(&bench, &hello).await;
+    assert_eq!(
+        (twice.status, said(&twice)),
+        (
+            StatusCode::FORBIDDEN,
+            "this took too long, start again".to_owned()
+        )
+    );
+    let nonce = bench
+        .ask("", "POST", "/api/device/hello", json!({ "nonce": "00" }))
+        .await;
+    assert_eq!(nonce.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn at_most_sixteen_tickets_are_given_in_five_minutes_whatever_the_window_does() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let pocket = Pocket::new(1);
+    let window =
+        |method: &'static str| bench.ask(&admin, method, "/api/devices/window", Value::Null);
+    window("POST").await;
+    for _ in 0..16 {
+        assert_eq!(pocket.begin(&bench).await.status, StatusCode::OK);
+    }
+    let again = "too many devices ask, try again later".to_owned();
+    let last = pocket.begin(&bench).await;
+    assert_eq!(
+        (last.status, said(&last)),
+        (StatusCode::FORBIDDEN, again.clone())
+    );
+    window("DELETE").await;
+    assert_eq!(pocket.begin(&bench).await.status, StatusCode::FORBIDDEN);
+    window("POST").await;
+    let reopened = pocket.begin(&bench).await;
+    assert_eq!(
+        (reopened.status, said(&reopened)),
+        (StatusCode::FORBIDDEN, again),
+        "closing and opening is no new start"
+    );
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(301)).await;
+    assert_eq!(pocket.begin(&bench).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_device_gets_in_only_where_devices_may_and_only_with_its_own_header() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let pocket = Pocket::new(1);
+    pocket.pair(&bench, &admin, "control").await;
+    let token = pocket.token(&bench).await;
+
+    let all = [
+        ("GET", "/api/state"),
+        ("GET", "/api/protection"),
+        ("POST", "/api/protection/codes"),
+        ("PUT", "/api/password"),
+        ("DELETE", "/api/session"),
+        ("DELETE", "/api/session/others"),
+        ("PUT", "/api/language"),
+        ("GET", "/api/apps"),
+        ("GET", "/api/boards"),
+        ("PUT", "/api/boards/home"),
+        ("GET", "/api/devices"),
+        ("POST", "/api/devices/window"),
+        ("POST", "/api/devices"),
+        ("DELETE", "/api/devices/window"),
+        ("DELETE", "/api/devices/any"),
+        ("GET", "/api/catalog"),
+        ("GET", "/api/plugins"),
+        ("GET", "/api/people"),
+        ("POST", "/api/people"),
+        ("GET", "/api/roles"),
+        ("GET", "/api/places"),
+        ("GET", "/api/certificate"),
+        ("POST", "/api/certificate"),
+        ("GET", "/api/archive"),
+        ("POST", "/api/archive"),
+        ("GET", "/api/audit"),
+    ];
+    for (method, path) in all {
+        let got = bench.device(&token, method, path, json!({})).await;
+        let is_state = path == "/api/state";
+        let expected = if is_state {
+            StatusCode::OK
+        } else {
+            StatusCode::UNAUTHORIZED
+        };
+        assert_eq!(got.status, expected, "{method} {path}");
+    }
+    let words = json!({ "language": "pl", "words": {} });
+    let words = bench.device(&token, "POST", "/api/words", words).await;
+    assert_eq!(words.status, StatusCode::OK, "words are the one more route");
+    let state = bench
+        .device(&token, "GET", "/api/state", Value::Null)
+        .await
+        .json();
+    assert_eq!(state["me"], Value::Null);
+
+    let beside = |auth: &'static str| {
+        let request = Request::get("/api/things")
+            .header(header::COOKIE, &admin)
+            .header(header::AUTHORIZATION, auth)
+            .body(Body::empty());
+        bench.send(request.expect("request"))
+    };
+    assert_eq!(
+        beside("Bearer nonsense").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        beside("Basic QWxhOnNlY3JldA==").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        beside("bearer lower").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        bench.get(&admin, "/api/things").await.status,
+        StatusCode::OK
+    );
+    for path in ["/api/device", "/api/devices/x"] {
+        let by_cookie = bench.get(&admin, path).await.status;
+        assert_ne!(by_cookie, StatusCode::OK, "a person is no device at {path}");
+    }
+    assert_eq!(
+        bench.get(&admin, "/api/device").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let leave = bench
+        .device(&token, "DELETE", "/api/device", Value::Null)
+        .await;
+    assert_eq!(leave.status, StatusCode::NO_CONTENT);
+    let gone = bench
+        .device(&token, "GET", "/api/device", Value::Null)
+        .await;
+    assert_eq!(gone.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(bench.get(&admin, "/api/devices").await.json(), json!([]));
+}
+
+#[tokio::test]
+async fn bodies_of_devices_have_four_kilobytes_at_most() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench
+        .ask(&admin, "POST", "/api/devices/window", Value::Null)
+        .await;
+    let long = "a".repeat(4 * 1024);
+    for (method, path) in [
+        ("POST", "/api/device/pair"),
+        ("PUT", "/api/device/pair"),
+        ("POST", "/api/device/hello"),
+        ("POST", "/api/device/session"),
+    ] {
+        let body = json!({ "commitment": long, "nonce": long, "key": long, "pass": long });
+        let got = bench.ask("", method, path, body).await;
+        assert_eq!(got.status, StatusCode::PAYLOAD_TOO_LARGE, "{method} {path}");
+    }
+    let small = bench
+        .ask(
+            "",
+            "POST",
+            "/api/device/pair",
+            json!({ "commitment": "00" }),
+        )
+        .await;
+    assert_eq!(small.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn a_new_password_and_the_role_of_a_person_reach_their_devices_at_once() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let everything = json!([{ "on": "everything", "level": "control" }]);
+    let ola = bench.person(&admin, "Ola", everything).await;
+    let pocket = Pocket::new(1);
+    pocket.pair(&bench, &ola, "control").await;
+    let token = pocket.token(&bench).await;
+    let act = json!({
+        "plugin": "lamps", "thing": "lamp", "do": { "write": { "property": "on", "value": true } }
+    });
+    let acted = bench.device(&token, "POST", "/api/act", act.clone()).await;
+    assert_eq!(acted.status, StatusCode::OK, "{acted:?}");
+
+    let people = bench.get(&admin, "/api/people").await.json();
+    let ola_id = people
+        .as_array()
+        .expect("people")
+        .iter()
+        .find(|one| one["name"] == "Ola");
+    let role = ola_id.expect("Ola")["role"]
+        .as_str()
+        .expect("role")
+        .to_owned();
+    let view = json!({ "name": "Ola", "grants": [{ "on": "everything", "level": "view" }] });
+    let changed = bench
+        .ask(&admin, "PUT", &format!("/api/roles/{role}"), view)
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{changed:?}");
+    let refused = bench.device(&token, "POST", "/api/act", act).await;
+    assert_eq!(
+        refused.status,
+        StatusCode::FORBIDDEN,
+        "the role caps the device at once"
+    );
+    let things = bench
+        .device(&token, "GET", "/api/things", Value::Null)
+        .await;
+    assert_eq!(things.json()[0]["level"], "view");
+
+    let change = json!({ "current": PASSWORD, "password": "another horse staple" });
+    let done = bench.ask(&ola, "PUT", "/api/password", change).await;
+    assert_eq!(done.status, StatusCode::NO_CONTENT, "{done:?}");
+    let after = bench
+        .device(&token, "GET", "/api/things", Value::Null)
+        .await;
+    assert_eq!(
+        after.status,
+        StatusCode::UNAUTHORIZED,
+        "a new password removes the devices"
+    );
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
+async fn a_person_or_a_device_asks_for_the_few_words_it_needs() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let nobody = bench.person(&admin, "Nobody", json!([])).await;
+    let ask = async |cookie: &str, body: Value| bench.ask(cookie, "POST", "/api/words", body).await;
+
+    let asked = json!({ "language": "pl", "words": { "lamps": ["Lamp", "Unknown", "Count"] } });
+    let said = ask(&admin, asked.clone()).await;
+    assert_eq!(said.status, StatusCode::OK, "{said:?}");
+    assert_eq!(said.json(), json!({ "lamps": { "Lamp": "Lampa" } }));
+    assert_eq!(
+        ask(&admin, asked.clone()).await.json(),
+        said.json(),
+        "again"
+    );
+
+    let nothing = json!({ "language": "pl", "words": { "lamps": ["Unknown"], "other": ["Lamp"] } });
+    assert_eq!(ask(&admin, nothing).await.json(), json!({}));
+    let english = json!({ "language": "en", "words": { "lamps": ["Lamp"] } });
+    assert_eq!(ask(&admin, english).await.json(), json!({}));
+    assert_eq!(
+        ask(&nobody, asked.clone()).await.json(),
+        json!({}),
+        "out of reach"
+    );
+    assert_eq!(
+        ask("", asked.clone()).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    for language in ["de", "fr", "sv"] {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        assert_eq!(ask(&admin, body).await.json(), json!({}), "{language}");
+    }
+    for language in [
+        "../sent",
+        "..",
+        "pl/../de",
+        "PL",
+        "pl-PL",
+        "",
+        "pl.json?x",
+        "%2e%2e",
+    ] {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        let got = ask(&admin, body).await;
+        assert_eq!(got.status, StatusCode::UNPROCESSABLE_ENTITY, "{language}");
+    }
+    let wrong = ask(&admin, json!({ "language": "pl" })).await;
+    assert_eq!(wrong.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let named = json!({ "language": "pl", "words": { "../lamps": ["Lamp"], "Lamps": ["Lamp"] } });
+    assert_eq!(ask(&admin, named).await.json(), json!({}));
+
+    let pocket = Pocket::new(1);
+    pocket.pair(&bench, &admin, "view").await;
+    let token = pocket.token(&bench).await;
+    let by_device = bench.device(&token, "POST", "/api/words", asked).await;
+    assert_eq!(by_device.json(), json!({ "lamps": { "Lamp": "Lampa" } }));
+    let long = json!({ "language": "pl", "words": { "lamps": ["a".repeat(4 * 1024)] } });
+    let too_long = bench
+        .device(&token, "POST", "/api/words", long.clone())
+        .await;
+    assert_eq!(too_long.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        ask(&admin, long).await.status,
+        StatusCode::OK,
+        "a person has more"
+    );
+    let huge = json!({ "language": "pl", "words": { "lamps": ["a".repeat(64 * 1024)] } });
+    assert_eq!(
+        ask(&admin, huge).await.status,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_that_is_off_or_silent_has_no_words() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await
+    };
+    let before = std::time::Instant::now();
+    assert_eq!(ask("es").await.json(), json!({}));
+    assert!(before.elapsed() >= Duration::from_secs(5), "it waited");
+    assert!(before.elapsed() < Duration::from_secs(15), "and no longer");
+
+    let before = std::time::Instant::now();
+    assert_eq!(ask("es").await.json(), json!({}));
+    assert!(
+        before.elapsed() < Duration::from_secs(2),
+        "silence is not asked again at once"
+    );
+
+    let said = ask("pl").await.json();
+    assert_eq!(said, json!({ "lamps": { "Lamp": "Lampa" } }));
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        let switched = bench.ask(&admin, "PUT", "/api/plugins/lamps/switch", to);
+        assert_eq!(switched.await.status, StatusCode::NO_CONTENT);
+    };
+    switch(false).await;
+    assert_eq!(ask("fr").await.json(), json!({}));
+    assert_eq!(ask("pl").await.json(), json!({}), "not from memory either");
+    switch(true).await;
+    assert_eq!(ask("pl").await.json(), said);
+}
+
+#[tokio::test]
+async fn words_are_read_once_and_do_not_outlive_the_start_of_their_plugin() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        let got = bench.ask(&admin, "POST", "/api/words", body).await;
+        got.json()["lamps"]["Lamp"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let (one, two) = tokio::join!(ask("it"), ask("it"));
+    assert!(one.ends_with("-1"), "{one}");
+    assert_eq!(one, two, "one read for both");
+    assert_eq!(ask("it").await, one, "and kept");
+
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        bench
+            .ask(&admin, "PUT", "/api/plugins/lamps/switch", to)
+            .await
+    };
+    switch(false).await;
+    switch(true).await;
+    let again = ask("it").await;
+    assert!(again.ends_with("-1") && again != one, "{one} {again}");
+
+    let gone = bench.ask(&admin, "DELETE", "/api/plugins/lamps", Value::Null);
+    assert_eq!(gone.await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ask("it").await, "");
+    bench.install(&admin).await;
+    let installed = ask("it").await;
+    assert!(
+        installed.ends_with("-1") && installed != again,
+        "{again} {installed}"
+    );
+}
+
+#[tokio::test]
+async fn words_are_asked_for_from_this_site_only() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let body = json!({ "language": "pl", "words": { "lamps": ["Lamp"] } });
+    for (site, status) in [
+        ("cross-site", StatusCode::FORBIDDEN),
+        ("same-origin", StatusCode::OK),
+    ] {
+        let request = Request::post("/api/words")
+            .header(header::COOKIE, &admin)
+            .header("sec-fetch-site", site)
+            .body(Body::from(body.to_string()));
+        let got = bench.send(request.expect("request")).await;
+        assert_eq!(got.status, status, "{site}");
+    }
+}
+
+#[tokio::test]
+async fn nobody_waits_longer_than_five_seconds_for_words_because_of_others() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let leaves = tokio::time::timeout(Duration::from_secs(4), ask("es"));
+    let waits = async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let sent = std::time::Instant::now();
+        let said = ask("es").await;
+        (said, sent.elapsed())
+    };
+    let (left, (said, took)) = tokio::join!(leaves, waits);
+    assert!(left.is_err(), "the first one went away");
+    assert_eq!(said, json!({}));
+    assert!(took < Duration::from_millis(5500), "{took:?}");
+}
+
+#[tokio::test]
+async fn words_are_asked_again_while_a_plugin_starts() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    bench.install(&admin).await;
+    let ask = async |language: &str| {
+        let body = json!({ "language": language, "words": { "lamps": ["Lamp"] } });
+        bench.ask(&admin, "POST", "/api/words", body).await.json()
+    };
+    let switch = async |enabled: bool| {
+        let to = json!({ "enabled": enabled });
+        bench
+            .ask(&admin, "PUT", "/api/plugins/lamps/switch", to)
+            .await
+    };
+    switch(false).await;
+    std::fs::write(bench.directory.path().join("files/lamps/slow"), "").expect("marker");
+    let starting = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        ask("pl").await
+    };
+    let (switched, early) = tokio::join!(switch(true), starting);
+    assert_eq!(switched.status, StatusCode::NO_CONTENT);
+    assert_eq!(early, json!({}), "it was not up yet");
+    let said = json!({ "lamps": { "Lamp": "Lampa" } });
+    assert_eq!(ask("pl").await, said, "and that was not kept");
 }
