@@ -25,9 +25,9 @@ fn event(name: &str, data: &impl Serialize) -> Event {
 }
 
 /// Tells a page or a device about the things it may see, first all of them and then each that
-/// changes. What changes many times in a moment is told once. It looks again who asks every 15
-/// seconds, so it ends with a session, a token or a device that is gone. A proxy is asked to pass
-/// each on at once.
+/// changes. What changes many times in a moment is told once. It ends at once with a session
+/// or a device that is removed, and looks again who asks every 15 seconds for a token or a session
+/// that ran out. A proxy is asked to pass each on at once.
 pub async fn follow(
     State(server): State<Server>,
     Anyone(principal, seat): Anyone,
@@ -37,6 +37,7 @@ pub async fn follow(
 ) {
     let stream = async_stream::stream! {
         let mut signals = server.portal.hub.subscribe();
+        let mut endings = server.portal.people.follow_endings();
         let mut before = principal.access;
         let all = server.portal.hub.visible(&before);
         let mut known: BTreeSet<_> = all.iter().map(at).collect();
@@ -53,6 +54,7 @@ pub async fn follow(
                     Err(RecvError::Lagged(_)) => missed = true,
                     Err(RecvError::Closed) => return,
                 },
+                ending = endings.changed() => if ending.is_err() { return },
                 _ = looking.tick() => {}
             }
             if !changed.is_empty() || missed {

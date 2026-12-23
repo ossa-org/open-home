@@ -136,7 +136,7 @@ Everything else needs a browser and refuses a device with `401`. A request with 
 
 Each request reads the token, the device, the person and the role again. What a device may do is what the role of its person gives, each grant lowered to at most the level of the device, and never `manage`. A change of the role counts at once. In the audit and at plugins the device is `Ala · Pocket`. The audit of an added device names the device and its level, never a code, a key or a token.
 
-A `401` means the token ended or the device was removed: do a hello and a session. `403 not paired` there means the person removed the device. The stream looks again every 15 seconds as well as at each change, and ends with the token or the device, so a client that reads it to its end has to ask again.
+A `401` means the token ended or the device was removed: do a hello and a session. `403 not paired` there means the person removed the device. The stream ends at once when the device is removed, and within 15 seconds when the token ran out, so a client that reads it to its end has to ask again: do a hello and a session, and `403 not paired` says that it was removed.
 
 A person removes devices under You. A device ends when its person signs out everywhere: a new password, the second step switched on, protection reset, or the person removed. It also ends after 90 days without a session, and when an archive is imported.
 
