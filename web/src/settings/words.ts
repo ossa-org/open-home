@@ -35,6 +35,23 @@ const TIME = { hour: "2-digit", minute: "2-digit", second: "2-digit" } as const;
 export const dateOf = (text: string | number) => new Intl.DateTimeFormat(locale(), DATE).format(new Date(text));
 export const dayOf = (seconds: number) =>
   new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(seconds * 1000);
+const NOW_SECONDS = 300;
+const DAY_SECONDS = 86_400;
+const WEEK_DAYS = 7;
+
+/** When something last happened: now, today, yesterday, a few days ago, and a date after a week. */
+export function sinceOf(seconds: number, now = Date.now() / 1000): string {
+  const ago = Math.max(0, now - seconds);
+  if (ago < NOW_SECONDS) {
+    return t("Now");
+  }
+  const days = Math.floor(ago / DAY_SECONDS);
+  if (days >= WEEK_DAYS) {
+    return dayOf(seconds);
+  }
+  return new Intl.RelativeTimeFormat(locale(), { numeric: "auto" }).format(-days, "day");
+}
+
 export const timeOf = (text: string) => new Intl.DateTimeFormat(locale(), TIME).format(new Date(text));
 
 /** The time in the name of a backup, `2026-12-13T21-03-11-123Z.openhome`. */

@@ -86,6 +86,8 @@ export type Notice = "password" | "protection";
 
 export type Passkey = { id: string; name: string; host: string; added: number; used: number | null };
 
+export type Device = { id: string; name: string; level: Level; added: number; used: number };
+
 export type Certificate = { own: boolean; names: string[]; keys: string[]; until: number };
 
 export type Protection = { asksForCode: boolean; codesLeft: number; passkeys: Passkey[]; otherSessions: number };

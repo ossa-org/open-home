@@ -6,6 +6,7 @@ import { go } from "../router";
 import type { Me } from "../types";
 import { tellProblem } from "../Toasts";
 import { Appearance } from "./Appearance";
+import { Devices } from "./Devices";
 import { Group } from "./Group";
 import { Protection } from "./Protection";
 import { speak, t, type Language } from "../i18n";
@@ -69,6 +70,7 @@ export function Account({ me, version }: AccountProps) {
         </button>
       </Group>
       <Protection me={me} />
+      <Devices me={me} />
       <Appearance />
     </>
   );

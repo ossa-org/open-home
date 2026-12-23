@@ -1,7 +1,7 @@
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse, type HttpHandler } from "msw";
+import { delay, http, HttpResponse, type HttpHandler } from "msw";
 import { setupServer } from "msw/node";
 import { toast } from "sonner";
 import { afterAll, afterEach, beforeAll, vi } from "vitest";
@@ -17,6 +17,7 @@ import type {
   BackupFile,
   Board,
   Certificate,
+  Device,
   LogEntry,
   Me,
   Offer,
@@ -53,7 +54,13 @@ export type State = {
   backups: BackupFile[];
   lines: LogEntry[];
   spans: Span[];
+  devices: Device[];
+  devicesRead: "fine" | "slow" | "gone";
+  pairing: Pairing;
 };
+
+/** A device that waits for its code, and the window of the portal for it. */
+export type Pairing = { isOpen: boolean; opened: number; seconds: number; code: string; name: string };
 
 export type Asked = { method: string; path: string; body: unknown };
 
@@ -139,6 +146,9 @@ const empty = (): State => ({
   backups: [],
   lines: [],
   spans: [],
+  devices: [],
+  devicesRead: "fine",
+  pairing: { isOpen: false, opened: 0, seconds: 300, code: "7K4M2P", name: "Pocket" },
 });
 
 const server = setupServer();
@@ -254,6 +264,12 @@ export async function openHome(start: Partial<State> = {}, path = "/") {
     reads("apps", "apps"),
     reads("people", "people"),
     reads("roles", "roles"),
+    http.get("*/api/devices", async () => {
+      if (state.devicesRead === "slow") {
+        await delay("infinite");
+      }
+      return state.devicesRead === "gone" ? refuse(500, "the devices cannot be read") : HttpResponse.json(state.devices);
+    }),
     reads("plugins", "plugins"),
     reads("catalog", "offers"),
     reads("places", "places"),
@@ -311,6 +327,34 @@ export async function openHome(start: Partial<State> = {}, path = "/") {
     }),
     http.delete("*/api/roles/:id", ({ params }) => {
       state.roles = state.roles.filter((one) => one.id !== params.id);
+      return done();
+    }),
+    http.post("*/api/devices/window", () => {
+      state.pairing = { ...state.pairing, isOpen: true, opened: state.pairing.opened + 1 };
+      return HttpResponse.json({ until: Date.now() / 1000 + state.pairing.seconds });
+    }),
+    http.delete("*/api/devices/window", () => {
+      state.pairing = { ...state.pairing, isOpen: false };
+      return done();
+    }),
+    http.post("*/api/devices", async ({ request }) => {
+      const { code, level, password } = await bodyOf<{ code: string; level: Device["level"]; password: string }>(request);
+      if (!state.pairing.isOpen) {
+        return refuse(403, "nobody is adding a device");
+      }
+      if (password !== state.password) {
+        return refuse(422, "wrong current password");
+      }
+      if (code.replace(/[^0-9a-z]/gi, "").toUpperCase() !== state.pairing.code) {
+        return refuse(403, "this code is not right");
+      }
+      const device = { id: `device-${state.devices.length + 1}`, name: state.pairing.name, level, added: Date.now() / 1000, used: Date.now() / 1000 };
+      state.devices = [...state.devices, device];
+      state.pairing = { ...state.pairing, isOpen: false };
+      return HttpResponse.json(device);
+    }),
+    http.delete("*/api/devices/:id", ({ params }) => {
+      state.devices = state.devices.filter((one) => one.id !== params.id);
       return done();
     }),
     http.post("*/api/plugins/:id/update", () => HttpResponse.json(null)),
