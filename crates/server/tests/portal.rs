@@ -1294,6 +1294,45 @@ async fn the_stream_of_a_removed_device_ends_though_a_plugin_sends_events_all_th
 }
 
 #[tokio::test]
+async fn a_stream_ends_at_once_when_its_device_or_its_session_is_removed() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let pocket = Pocket::new(1);
+    let added = pocket.pair(&bench, &admin, "control").await;
+    let token = format!("Bearer {}", pocket.token(&bench).await);
+    let open = async |name: header::HeaderName, value: &str| {
+        let request = Request::get("/api/changes").header(name, value);
+        let request = request.body(Body::empty()).expect("request");
+        let response = bench.router.clone().oneshot(request).await.expect("stream");
+        let mut body = response.into_body();
+        body.frame().await.expect("first").expect("frame");
+        body
+    };
+    let ends = async |mut body: Body| {
+        let ended = async { while body.frame().await.is_some() {} };
+        tokio::time::timeout(Duration::from_secs(3), ended)
+            .await
+            .is_ok()
+    };
+    let device = open(header::AUTHORIZATION, &token).await;
+    let mut page = open(header::COOKIE, &admin).await;
+    let id = added["id"].as_str().expect("id");
+    let removed = bench
+        .ask(&admin, "DELETE", &format!("/api/devices/{id}"), Value::Null)
+        .await;
+    assert_eq!(removed.status, StatusCode::NO_CONTENT);
+    assert!(ends(device).await, "the stream of the device is still open");
+    let more = tokio::time::timeout(Duration::from_millis(300), page.frame()).await;
+    assert!(more.is_err(), "the page of the person goes on");
+    let left = bench
+        .ask(&admin, "DELETE", "/api/session", Value::Null)
+        .await;
+    assert!(left.status.is_success(), "{left:?}");
+    assert!(ends(page).await, "the stream of the page is still open");
+    bench.portal.rest().await;
+}
+
+#[tokio::test]
 async fn pairing_is_refused_for_everything_that_does_not_fit() {
     let bench = bench().await;
     let admin = bench.admin().await;

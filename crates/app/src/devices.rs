@@ -8,7 +8,7 @@ use tokio::time::{Duration, Instant};
 
 use crate::identity::Identity;
 use crate::pairing::{self, bytes, key_of};
-use crate::people::name_of;
+use crate::people::{Endings, name_of};
 use crate::shelf::Shelf;
 use crate::{Degrees, Outcome, People, Principal, Secrets, SignedIn, invalid, missing, now};
 
@@ -160,6 +160,7 @@ pub(crate) struct Devices {
     identity: Identity,
     tokens: Mutex<HashMap<String, Held>>,
     opening: Mutex<Opening>,
+    endings: Endings,
 }
 
 impl std::fmt::Debug for Devices {
@@ -185,13 +186,18 @@ fn cannot_add() -> Failure {
 }
 
 impl Devices {
-    pub async fn open(documents: Arc<dyn Documents>, secrets: &Secrets) -> Outcome<Self> {
+    pub async fn open(
+        documents: Arc<dyn Documents>,
+        secrets: &Secrets,
+        endings: Endings,
+    ) -> Outcome<Self> {
         let (identity, lost) = Identity::open(documents.clone(), secrets).await?;
         let devices = Self {
             kept: Shelf::open(documents, "devices").await?,
             identity,
             tokens: Mutex::default(),
             opening: Mutex::default(),
+            endings,
         };
         let idle = |device: &Device| lost || device.used + IDLE_SECONDS < now();
         for id in devices.kept.keys_where(idle) {
@@ -216,6 +222,7 @@ impl Devices {
         for id in self.kept.keys_where(gone) {
             self.kept.remove(&id).await?;
             locked(&self.tokens).retain(|_, held| held.device != id);
+            self.endings.tell();
         }
         Ok(())
     }

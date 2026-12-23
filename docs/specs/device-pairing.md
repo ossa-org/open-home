@@ -26,7 +26,7 @@ A device or an app that is not a browser gets into Open Home with its own key, a
 
 ## Limits
 
-A body of `/api/device/*` has 4 KB at most. 16 tickets in any 300 seconds, 20 devices a person, 90 days without a session, a name of 1 to 40 characters without format characters, line separators or invisible fillers. A stream looks again every 15 seconds.
+A body of `/api/device/*` has 4 KB at most. 16 tickets in any 300 seconds, 20 devices a person, 90 days without a session, a name of 1 to 40 characters without format characters, line separators or invisible fillers. A stream ends at once when its device is removed, and looks again every 15 seconds for a token that ran out.
 
 ## New messages
 

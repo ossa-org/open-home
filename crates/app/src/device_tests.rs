@@ -11,6 +11,7 @@ use tokio::time::timeout;
 
 use crate::devices::{Devices, Joining};
 use crate::pairing::{self, key_of};
+use crate::people::Endings;
 use crate::secrets::hex;
 use crate::testing::{Bench, PASSWORD, bench};
 use crate::{Admitted, Begun, DeviceView, NewPerson, Outcome, Role, Secrets, SignedIn, now};
@@ -592,6 +593,28 @@ async fn a_token_lasts_an_hour_and_a_removed_device_is_gone_at_once() {
 }
 
 #[tokio::test]
+async fn an_end_before_the_first_look_is_news_and_each_end_after_it_too() {
+    let bench = bench().await;
+    let admin = bench.admin().await;
+    let people = &bench.portal.people;
+    let added = Pocket::new(1, "Pocket")
+        .pair(&bench, &admin, Level::View)
+        .await
+        .expect("paired");
+    let mut endings = people.follow_endings();
+    assert!(endings.has_changed().expect("open"), "look at once");
+    endings.mark_unchanged();
+    people
+        .remove_device(&admin, &added.id)
+        .await
+        .expect("remove");
+    assert!(endings.has_changed().expect("open"), "a removed device");
+    endings.mark_unchanged();
+    people.sign_out(&admin).await.expect("sign out");
+    assert!(endings.has_changed().expect("open"), "a session that ended");
+}
+
+#[tokio::test]
 async fn a_device_leaves_by_itself() {
     let bench = bench().await;
     let admin = bench.admin().await;
@@ -774,13 +797,15 @@ async fn a_device_unused_for_ninety_days_is_over() {
     assert!(people.devices_of(&admin.id).is_empty());
     let documents: Arc<dyn Documents> = Arc::new(MemoryDocuments::default());
     let secrets = Secrets::new(&[1; 32]);
-    let devices = Devices::open(documents.clone(), &secrets)
+    let devices = Devices::open(documents.clone(), &secrets, Endings::default())
         .await
         .expect("open");
     devices.put_for_test("ala", "old", &"02".repeat(33)).await;
     devices.use_at(now() - 91 * 24 * 60 * 60).await;
     drop(devices);
-    let again = Devices::open(documents, &secrets).await.expect("open");
+    let again = Devices::open(documents, &secrets, Endings::default())
+        .await
+        .expect("open");
     assert!(again.is_empty(), "swept at the start");
 }
 
@@ -827,17 +852,25 @@ async fn devices_are_in_no_archive_and_an_import_removes_them() {
 #[tokio::test]
 async fn a_home_that_lost_its_identity_removes_its_devices() {
     let documents: Arc<dyn Documents> = Arc::new(MemoryDocuments::default());
-    let one = Devices::open(documents.clone(), &Secrets::new(&[1; 32]))
-        .await
-        .expect("open");
+    let one = Devices::open(
+        documents.clone(),
+        &Secrets::new(&[1; 32]),
+        Endings::default(),
+    )
+    .await
+    .expect("open");
     one.put_for_test("ala", "a", &"02".repeat(33)).await;
     drop(one);
-    let same = Devices::open(documents.clone(), &Secrets::new(&[1; 32]))
-        .await
-        .expect("open");
+    let same = Devices::open(
+        documents.clone(),
+        &Secrets::new(&[1; 32]),
+        Endings::default(),
+    )
+    .await
+    .expect("open");
     assert!(!same.is_empty());
     drop(same);
-    let other = Devices::open(documents, &Secrets::new(&[2; 32]))
+    let other = Devices::open(documents, &Secrets::new(&[2; 32]), Endings::default())
         .await
         .expect("open");
     assert!(other.is_empty());

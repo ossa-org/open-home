@@ -4,7 +4,7 @@ use std::time::Duration;
 use open_home_documents::Documents;
 use open_home_protocol::{Access, Failure, FailureCode, Level, Target};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, MutexGuard};
+use tokio::sync::{Mutex, MutexGuard, watch};
 use tokio::time::Instant;
 
 use crate::attempts::Attempts;
@@ -109,6 +109,17 @@ impl std::fmt::Debug for NewPerson {
     }
 }
 
+/// Tells whoever follows something for a session or a device that one of them ended, so they look
+/// again at once.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Endings(watch::Sender<()>);
+
+impl Endings {
+    pub fn tell(&self) {
+        self.0.send_replace(());
+    }
+}
+
 /// The people of the home, their roles and their sessions.
 pub struct People {
     people: Shelf<Person>,
@@ -121,6 +132,7 @@ pub struct People {
     pub puzzles: Puzzles,
     pub(crate) attempts: Attempts,
     pub(crate) devices: Devices,
+    endings: Endings,
     opened: Instant,
     nobody: String,
 }
@@ -133,12 +145,14 @@ impl std::fmt::Debug for People {
 
 impl People {
     pub(crate) async fn open(documents: Arc<dyn Documents>, secrets: Secrets) -> Outcome<Self> {
+        let endings = Endings::default();
         let people = Self {
             people: Shelf::open(documents.clone(), "people").await?,
             roles: Shelf::open(documents.clone(), "roles").await?,
             sessions: Shelf::open(documents.clone(), "sessions").await?,
             guards: Shelf::open(documents.clone(), "guards").await?,
-            devices: Devices::open(documents, &secrets).await?,
+            devices: Devices::open(documents, &secrets, endings.clone()).await?,
+            endings,
             changing: Mutex::default(),
             passes: Passes::new(secrets.clone()),
             secrets,
@@ -297,7 +311,17 @@ impl People {
     }
 
     pub async fn sign_out(&self, who: &SignedIn) -> Outcome<()> {
-        self.sessions.remove(&who.session).await
+        self.sessions.remove(&who.session).await?;
+        self.endings.tell();
+        Ok(())
+    }
+
+    /// Follows the ends of sessions and devices. What ended before the first look counts as news,
+    /// so nothing is missed between signing in and following.
+    pub fn follow_endings(&self) -> watch::Receiver<()> {
+        let mut endings = self.endings.0.subscribe();
+        endings.mark_changed();
+        endings
     }
 
     pub fn recognize(&self, token: &str) -> Option<SignedIn> {
@@ -584,6 +608,7 @@ impl People {
     ) -> Outcome<()> {
         for session in self.sessions_of(person, except) {
             self.sessions.remove(&session).await?;
+            self.endings.tell();
         }
         self.end_devices(person, turn).await
     }
