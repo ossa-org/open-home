@@ -7,7 +7,7 @@ RUN npm install --global --allow-scripts=pnpm "$(node -p 'require("./package.jso
 COPY web ./
 RUN pnpm build
 
-FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS server
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS server
 ARG BUILDARCH TARGETARCH
 ENV CARGO_TARGET_DIR=/bookworm
 WORKDIR /src/open-home
